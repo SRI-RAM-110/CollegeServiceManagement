@@ -149,7 +149,7 @@ public class User {
 
         if (hostel.equalsIgnoreCase("Boys Hostel")) return canBoys;
         if (hostel.equalsIgnoreCase("Girls Hostel")) return canGirls;
-        return canBoys || canGirls;
+        return false;
     }
 
     public boolean isSpecificHostelAdmin() {

@@ -65,4 +65,31 @@ public class MongoAtlasConfigurationValidatorTest {
                 "mongodb+srv://admin:securepass@cluster0.tzw0cfl.mongodb.net/collegeservices_db?retryWrites=true&w=majority");
         assertDoesNotThrow(() -> validator.validateConfiguration());
     }
+
+    @Test
+    @DisplayName("Isolated-test mode rejects MongoDB Atlas URIs")
+    void testIsolatedTest_rejectsAtlasUri() {
+        mockEnvironment.setActiveProfiles("isolated-test");
+        mockEnvironment.setProperty("spring.data.mongodb.uri",
+                "mongodb+srv://admin:securepass@cluster0.tzw0cfl.mongodb.net/collegeservices_test");
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> validator.validateConfiguration());
+        assertTrue(ex.getMessage().contains("ISOLATED-TEST VIOLATION"));
+    }
+
+    @Test
+    @DisplayName("Isolated-test mode rejects production collegeservices_db database")
+    void testIsolatedTest_rejectsProductionDbName() {
+        mockEnvironment.setActiveProfiles("isolated-test");
+        mockEnvironment.setProperty("spring.data.mongodb.uri", "mongodb://127.0.0.1:27017/collegeservices_db");
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> validator.validateConfiguration());
+        assertTrue(ex.getMessage().contains("collegeservices_db"));
+    }
+
+    @Test
+    @DisplayName("Isolated-test mode accepts only local collegeservices_test")
+    void testIsolatedTest_acceptsLocalTestDb() {
+        mockEnvironment.setActiveProfiles("isolated-test");
+        mockEnvironment.setProperty("spring.data.mongodb.uri", "mongodb://127.0.0.1:27017/collegeservices_test");
+        assertDoesNotThrow(() -> validator.validateConfiguration());
+    }
 }

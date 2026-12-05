@@ -43,11 +43,24 @@ public class PushService {
     @Value("${app.vapid.subject:mailto:admin@nec.edu.in}")
     private String vapidSubject;
 
+    @Value("${app.push.enabled:true}")
+    private boolean pushEnabled;
+
+    @Autowired(required = false)
+    private org.springframework.core.env.Environment environment;
+
     private nl.martijndwars.webpush.PushService webPushClient;
 
     @PostConstruct
     public void init() {
         try {
+            boolean isolatedMode = environment != null
+                    && environment.acceptsProfiles(org.springframework.core.env.Profiles.of("isolated-test"));
+            if (isolatedMode || !pushEnabled) {
+                this.webPushClient = null;
+                log.info("WebPush Service: Disabled in isolated-test / non-push mode.");
+                return;
+            }
             if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
                 Security.addProvider(new BouncyCastleProvider());
             }
@@ -85,9 +98,9 @@ public class PushService {
         return subscriptionRepository.save(sub);
     }
 
-    public void unsubscribe(String endpoint) {
-        if (endpoint != null && !endpoint.isBlank()) {
-            subscriptionRepository.deleteByEndpoint(endpoint);
+    public void unsubscribe(String userId, String endpoint) {
+        if (userId != null && !userId.isBlank() && endpoint != null && !endpoint.isBlank()) {
+            subscriptionRepository.deleteByUserIdAndEndpoint(userId, endpoint);
         }
     }
 
@@ -99,7 +112,7 @@ public class PushService {
 
     @Async
     public CompletableFuture<Void> sendPushToUser(String userId, String title, String body, String url, String referenceId) {
-        if (userId == null || userId.isBlank()) {
+        if (userId == null || userId.isBlank() || webPushClient == null || !pushEnabled) {
             return CompletableFuture.completedFuture(null);
         }
         try {

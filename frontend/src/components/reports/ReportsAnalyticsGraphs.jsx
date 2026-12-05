@@ -541,14 +541,11 @@ export default function ReportsAnalyticsGraphs({
   const [hoveredDeptIndex, setHoveredDeptIndex] = useState(null);
   const [deptSortMetric, setDeptSortMetric] = useState('TOTAL'); // 'TOTAL', 'APPROVED', 'PENDING', 'NAME'
 
-  // Dynamic light/dark theme awareness
-  let isLight = false;
-  try {
-    const themeCtx = useTheme();
-    isLight = themeCtx?.isLight || themeCtx?.theme === 'light';
-  } catch {
-    isLight = typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'light';
-  }
+  // Dynamic light/dark theme awareness (unconditional hook call per React Rules of Hooks)
+  const themeCtx = useTheme();
+  const isLight = themeCtx
+    ? (themeCtx.isLight || themeCtx.theme === 'light')
+    : (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'light');
 
   // Extract / standardize department options from application's existing department data source
   const availableDeptOptions = useMemo(() => {

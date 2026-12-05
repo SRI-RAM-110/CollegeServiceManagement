@@ -61,6 +61,9 @@ public class EmailService {
     @Autowired(required = false)
     private EmailDeduplicationService deduplicationService;
 
+    @Autowired(required = false)
+    private org.springframework.core.env.Environment environment;
+
     @Value("${spring.mail.host:smtp.gmail.com}")
     private String mailHost;
 
@@ -119,6 +122,15 @@ public class EmailService {
     @PostConstruct
     public void init() {
         log.info("==========================================================");
+        boolean isolatedMode = environment != null
+                && environment.acceptsProfiles(org.springframework.core.env.Profiles.of("isolated-test"));
+        if (isolatedMode || !mailEnabled) {
+            this.mailEnabled = false;
+            this.dynamicMailSender = null;
+            log.info("EmailService initialized in ISOLATED / DISABLED mode (external SMTP & Apps Script delivery disabled).");
+            log.info("==========================================================");
+            return;
+        }
         String provider = getActiveProvider();
         log.info("EmailService initialized. Active provider: {}", provider.toUpperCase());
         log.info("Frontend portal URL: {}", getEffectiveFrontendUrl());
@@ -1126,6 +1138,13 @@ public class EmailService {
 
     public Map<String, Object> sendTestEmail(String requestingUserId, String targetEmail) {
         Map<String, Object> result = new LinkedHashMap<>();
+        boolean isolatedMode = environment != null
+                && environment.acceptsProfiles(org.springframework.core.env.Profiles.of("isolated-test"));
+        if (isolatedMode || !mailEnabled) {
+            result.put("status", "DISABLED_IN_ISOLATED_TEST");
+            result.put("message", "Email delivery is disabled in isolated-test mode.");
+            return result;
+        }
 
         if (targetEmail == null || targetEmail.isBlank()) {
             result.put("status", "VALIDATION_ERROR");

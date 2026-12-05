@@ -1313,11 +1313,8 @@ public class SeminarService {
         }
         validateHallAuthorization(user, booking.getHallId(), "approve booking");
 
-        // Self-approval guard: Non-admin requesters cannot approve their own requests
-        boolean isAuthorizedAdmin = isSuperAdmin(user) || (user != null && (user.hasRole("SEMINAR_ADMIN") ||
-                user.hasServicePermission("SEMINAR_ADMIN") ||
-                (user.hasRole("SEMINAR_COORDINATOR") && isHallAssigned(user.getAssignedHallIds(), booking.getHallId()))));
-        if (!isAuthorizedAdmin && user != null && (UnifiedRequestService.isRequestedByUser(booking.getRequestedBy(), user) ||
+        // Self-approval guard: Requesters cannot approve their own requests regardless of administrative role
+        if (user != null && (UnifiedRequestService.isRequestedByUser(booking.getRequestedBy(), user) ||
                 (booking.getRequesterUserId() != null && booking.getRequesterUserId().equalsIgnoreCase(user.getUserId())))) {
             throw new BadRequestException("Self-approval is not permitted. Requesters cannot approve their own requests.");
         }

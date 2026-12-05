@@ -147,7 +147,7 @@ export default function SeminarInspectionModal({
     if (isViewMode) return;
     setItems((prev) =>
       prev.map((it) => {
-        const key = it.itemKey || it.itemName;
+        const key = it.key || it.itemKey || it.name || it.itemName;
         if (key === itemKey) {
           const maintenanceReq = newCondition === 'NOT_WORKING' ? it.maintenanceRequired : false;
           return { ...it, condition: newCondition, maintenanceRequired: maintenanceReq };
@@ -161,7 +161,7 @@ export default function SeminarInspectionModal({
     if (isViewMode) return;
     setItems((prev) =>
       prev.map((it) => {
-        const key = it.itemKey || it.itemName;
+        const key = it.key || it.itemKey || it.name || it.itemName;
         if (key === itemKey) {
           return { ...it, remarks };
         }
@@ -174,7 +174,7 @@ export default function SeminarInspectionModal({
     if (isViewMode) return;
     setItems((prev) =>
       prev.map((it) => {
-        const key = it.itemKey || it.itemName;
+        const key = it.key || it.itemKey || it.name || it.itemName;
         if (key === itemKey) {
           return { ...it, maintenanceRequired: !it.maintenanceRequired };
         }
@@ -409,7 +409,8 @@ export default function SeminarInspectionModal({
 
                 <div className="space-y-2.5">
                   {catItems.map((item) => {
-                    const key = item.itemKey || item.itemName;
+                    const key = item.key || item.itemKey || item.name || item.itemName;
+                    const label = item.name || item.itemName || item.key || item.itemKey;
                     const isDefective = item.condition === 'NOT_WORKING' || item.condition === 'NOT_AVAILABLE';
 
                     return (
@@ -425,7 +426,12 @@ export default function SeminarInspectionModal({
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="min-w-0 flex-1">
-                            <span className="text-xs font-semibold text-white block">{item.itemName}</span>
+                            <span className="text-xs font-semibold text-white block">{label}</span>
+                            {item.description && (
+                              <span className="text-[11px] text-slate-400 block mt-0.5">
+                                {item.description}
+                              </span>
+                            )}
                             {item.remarks && isViewMode && (
                               <span className="text-[11px] text-amber-300 block mt-1">
                                 Note: {item.remarks}
@@ -434,7 +440,7 @@ export default function SeminarInspectionModal({
                           </div>
 
                           {/* Condition Selectors */}
-                          <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                             {CONDITION_OPTIONS.map((opt) => {
                               const isSelected = item.condition === opt.value;
                               return (
@@ -485,7 +491,7 @@ export default function SeminarInspectionModal({
                               type="text"
                               value={item.remarks || ''}
                               onChange={(e) => handleRemarkChange(key, e.target.value)}
-                              placeholder={`Describe exact problem with ${item.itemName}...`}
+                              placeholder={`Describe exact problem with ${label || 'checkpoint'}...`}
                               className="w-full px-3 py-1.5 bg-slate-900 border border-rose-500/50 focus:border-rose-400 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none"
                             />
                           </div>

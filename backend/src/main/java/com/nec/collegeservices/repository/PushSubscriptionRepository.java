@@ -17,5 +17,7 @@ public interface PushSubscriptionRepository extends MongoRepository<PushSubscrip
 
     void deleteByEndpoint(String endpoint);
 
+    void deleteByUserIdAndEndpoint(String userId, String endpoint);
+
     void deleteByUserId(String userId);
 }

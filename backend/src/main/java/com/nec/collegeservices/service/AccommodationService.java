@@ -549,10 +549,17 @@ public class AccommodationService {
             }
         }
 
-        // 2. Hostel validation
-        String hostel = dto.getHostel() != null ? dto.getHostel().trim() : "";
-        if (!hostel.equalsIgnoreCase("Girls Hostel") && !hostel.equalsIgnoreCase("Boys Hostel")) {
-            throw new BadRequestException("Invalid hostel: " + dto.getHostel() + ". Must be 'Girls Hostel' or 'Boys Hostel'.");
+        // 2. Hostel validation (Boys Hostel, Girls Hostel, and Guest House)
+        String rawHostel = dto.getHostel() != null ? dto.getHostel().trim() : "";
+        String hostel;
+        if (rawHostel.equalsIgnoreCase("Girls Hostel")) {
+            hostel = "Girls Hostel";
+        } else if (rawHostel.equalsIgnoreCase("Boys Hostel")) {
+            hostel = "Boys Hostel";
+        } else if (isGuestHouse(rawHostel)) {
+            hostel = "Guest House";
+        } else {
+            throw new BadRequestException("Invalid hostel: " + dto.getHostel() + ". Must be 'Boys Hostel', 'Girls Hostel', or 'Guest House'.");
         }
 
         // 3. Room identification and resolution
@@ -895,8 +902,8 @@ public class AccommodationService {
             throw new AccessDeniedException("Only AO Admin / Super Admin can perform Level 1 AO Direct Approval.");
         }
 
-        // Self-approval guard: Non-admin requesters cannot approve their own requests
-        if (!isSuperAdmin(user) && user != null && (UnifiedRequestService.isRequestedByUser(req.getRequestedBy(), user) ||
+        // Self-approval guard: Requesters cannot approve their own requests regardless of administrative role
+        if (user != null && (UnifiedRequestService.isRequestedByUser(req.getRequestedBy(), user) ||
                 (req.getRequesterUserId() != null && req.getRequesterUserId().equalsIgnoreCase(user.getUserId())))) {
             throw new BadRequestException("Self-approval is not permitted. Requesters cannot approve their own requests.");
         }
@@ -1148,9 +1155,8 @@ public class AccommodationService {
             try { user = authService.getCurrentUser(); } catch (Exception ignored) {}
         }
 
-        // Self-approval guard: Non-admin requesters cannot approve their own requests
-        boolean isAuthorizedAdmin = isSuperAdmin(user) || (user != null && user.isAssignedToHostel(req.getHostel()));
-        if (!isAuthorizedAdmin && user != null && (UnifiedRequestService.isRequestedByUser(req.getRequestedBy(), user) ||
+        // Self-approval guard: Requesters cannot approve their own requests regardless of administrative role
+        if (user != null && (UnifiedRequestService.isRequestedByUser(req.getRequestedBy(), user) ||
                 (req.getRequesterUserId() != null && req.getRequesterUserId().equalsIgnoreCase(user.getUserId())))) {
             throw new BadRequestException("Self-approval is not permitted. Requesters cannot approve their own requests.");
         }
@@ -1167,6 +1173,8 @@ public class AccommodationService {
                 throw new BadRequestException("This accommodation request must first be processed by AO Admin before Hostel Admin review.");
             }
         }
+
+        validateHostelAdminAuthorization(user, req.getHostel(), "approve accommodation request");
 
         if ("DIRECT_APPROVE".equalsIgnoreCase(req.getAoAction())) {
             throw new BadRequestException("Cannot approve request: request was already directly approved by AO Admin.");
@@ -1283,6 +1291,8 @@ public class AccommodationService {
             }
         }
 
+        validateHostelAdminAuthorization(user, req.getHostel(), "reject accommodation request");
+
         // State validation guards
         if (currentStatus.equals("APPROVED") || currentStatus.equals("BOOKED")) {
             throw new BadRequestException("Cannot reject approved request. Use cancellation workflow instead.");
@@ -1349,7 +1359,8 @@ public class AccommodationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Accommodation request not found: " + id));
 
         // Ownership check
-        boolean isAdmin = user != null && (user.hasRole("CREATOR") || user.hasRole("AO_ADMIN") || user.hasRole("ACCOMMODATION_ADMIN"));
+        boolean isAdmin = isSuperAdmin(user) || (user != null && !isGuestHouse(req.getHostel()) && user.isAssignedToHostel(req.getHostel()) &&
+                (user.hasRole("ACCOMMODATION_ADMIN") || user.hasRole("BOYS_HOSTEL_ADMIN") || user.hasRole("GIRLS_HOSTEL_ADMIN")));
         if (!isAdmin && !UnifiedRequestService.isRequestedByUser(req.getRequestedBy(), user)) {
             throw new AccessDeniedException("You are not authorized to cancel accommodation requests created by other users.");
         }
@@ -1402,6 +1413,22 @@ public class AccommodationService {
         return saved;
     }
 
+    private void validateHostelAdminAuthorization(User user, String hostel, String actionDescription) {
+        if (user == null) {
+            throw new AccessDeniedException("Authentication required to " + actionDescription + ".");
+        }
+        if (isSuperAdmin(user)) {
+            return;
+        }
+        if (isGuestHouse(hostel)) {
+            throw new AccessDeniedException("Only AO Admin / Super Admin is authorized to " + actionDescription + " for Guest House.");
+        }
+        boolean hasHostelRole = user.hasRole("ACCOMMODATION_ADMIN") || user.hasRole("BOYS_HOSTEL_ADMIN") || user.hasRole("GIRLS_HOSTEL_ADMIN");
+        if (!hasHostelRole || !user.isAssignedToHostel(hostel)) {
+            throw new AccessDeniedException("User " + user.getUserId() + " is not authorized to " + actionDescription + " for hostel: " + hostel);
+        }
+    }
+
     /**
      * Admin Approve Cancellation (Step 11).
      */
@@ -1409,6 +1436,11 @@ public class AccommodationService {
         AccommodationRequest req = requestRepository.findById(id)
                 .or(() -> requestRepository.findByRequestId(id))
                 .orElseThrow(() -> new ResourceNotFoundException("Accommodation request not found: " + id));
+
+        if (user == null) {
+            try { user = authService.getCurrentUser(); } catch (Exception ignored) {}
+        }
+        validateHostelAdminAuthorization(user, req.getHostel(), "approve cancellation");
 
         if (!"CANCELLATION_REQUESTED".equalsIgnoreCase(req.getStatus())) {
             throw new BadRequestException("Request is not in CANCELLATION_REQUESTED status.");
@@ -1486,6 +1518,11 @@ public class AccommodationService {
                 .or(() -> requestRepository.findByRequestId(id))
                 .orElseThrow(() -> new ResourceNotFoundException("Accommodation request not found: " + id));
 
+        if (user == null) {
+            try { user = authService.getCurrentUser(); } catch (Exception ignored) {}
+        }
+        validateHostelAdminAuthorization(user, req.getHostel(), "reject cancellation");
+
         if (!"CANCELLATION_REQUESTED".equalsIgnoreCase(req.getStatus())) {
             throw new BadRequestException("Request is not in CANCELLATION_REQUESTED status.");
         }
@@ -1538,7 +1575,8 @@ public class AccommodationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Accommodation request not found: " + id));
 
         // Ownership check
-        boolean isAdmin = user != null && (user.hasRole("CREATOR") || user.hasRole("AO_ADMIN") || user.hasRole("ACCOMMODATION_ADMIN"));
+        boolean isAdmin = isSuperAdmin(user) || (user != null && !isGuestHouse(req.getHostel()) && user.isAssignedToHostel(req.getHostel()) &&
+                (user.hasRole("ACCOMMODATION_ADMIN") || user.hasRole("BOYS_HOSTEL_ADMIN") || user.hasRole("GIRLS_HOSTEL_ADMIN")));
         if (!isAdmin && !UnifiedRequestService.isRequestedByUser(req.getRequestedBy(), user)) {
             throw new AccessDeniedException("You are not authorized to reschedule accommodation requests created by other users.");
         }
@@ -1646,6 +1684,11 @@ public class AccommodationService {
                 .or(() -> requestRepository.findByRequestId(id))
                 .orElseThrow(() -> new ResourceNotFoundException("Accommodation request not found: " + id));
 
+        if (user == null) {
+            try { user = authService.getCurrentUser(); } catch (Exception ignored) {}
+        }
+        validateHostelAdminAuthorization(user, req.getHostel(), "approve reschedule");
+
         if (!"RESCHEDULE_REQUESTED".equalsIgnoreCase(req.getStatus())) {
             throw new BadRequestException("Request is not in RESCHEDULE_REQUESTED status.");
         }
@@ -1656,6 +1699,8 @@ public class AccommodationService {
 
         AccommodationRoom targetRoom = roomRepository.findByRoomId(targetRoomId)
                 .orElseThrow(() -> new ResourceNotFoundException("Target room not found: " + targetRoomId));
+
+        validateHostelAdminAuthorization(user, targetRoom.getHostel(), "approve reschedule to target hostel");
 
         // Fresh conflict check on target room/dates
         List<AccommodationRequest> activeBookings = requestRepository.findActiveBookingsForRoom(targetRoomId);
@@ -1783,6 +1828,11 @@ public class AccommodationService {
         AccommodationRequest req = requestRepository.findById(id)
                 .or(() -> requestRepository.findByRequestId(id))
                 .orElseThrow(() -> new ResourceNotFoundException("Accommodation request not found: " + id));
+
+        if (user == null) {
+            try { user = authService.getCurrentUser(); } catch (Exception ignored) {}
+        }
+        validateHostelAdminAuthorization(user, req.getHostel(), "reject reschedule");
 
         if (!"RESCHEDULE_REQUESTED".equalsIgnoreCase(req.getStatus())) {
             throw new BadRequestException("Request is not in RESCHEDULE_REQUESTED status.");

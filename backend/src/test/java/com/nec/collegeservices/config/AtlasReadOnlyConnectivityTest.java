@@ -7,9 +7,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.data.mongodb.core.MongoTemplate;
 
+import java.util.Arrays;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @SpringBootTest
 public class AtlasReadOnlyConnectivityTest {
@@ -23,6 +25,10 @@ public class AtlasReadOnlyConnectivityTest {
     @Test
     @DisplayName("Atlas Verification: Confirms backend connects to authoritative collegeservices_db on Atlas")
     void testAtlasReadOnlyConnectivity() {
+        assumeFalse(
+                Arrays.asList(environment.getActiveProfiles()).contains("isolated-test"),
+                "Atlas-only read-only connectivity check is skipped in isolated-test mode"
+        );
         // 1. Verify configured URI scheme
         String configuredUri = environment.getProperty("spring.data.mongodb.uri", "");
         assertNotNull(configuredUri, "spring.data.mongodb.uri must be configured");

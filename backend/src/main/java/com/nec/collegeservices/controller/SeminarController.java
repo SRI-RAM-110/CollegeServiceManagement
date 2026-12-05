@@ -83,12 +83,20 @@ public class SeminarController {
             @RequestParam(required = false) String toDate,
             @RequestParam(required = false) String hallId) {
         User user = authService.getCurrentUser();
-        boolean isStaffOrAdmin = user != null && (user.hasRole("CREATOR") || user.hasRole("AO_ADMIN") || user.hasRole("SEMINAR_ADMIN") || user.hasRole("SEMINAR_COORDINATOR"));
+        boolean isSuperOrSemAdmin = user != null && (user.hasRole("CREATOR") || user.hasRole("AO_ADMIN") || user.hasRole("SEMINAR_ADMIN"));
+        boolean isCoordinator = user != null && user.hasRole("SEMINAR_COORDINATOR");
         List<SeminarBooking> list = seminarService.getBookingsInDateRange(fromDate, toDate, hallId);
-        if (!isStaffOrAdmin && user != null) {
-            list = list.stream()
-                    .filter(b -> UnifiedRequestService.isRequestedByUser(b.getRequestedBy(), user))
-                    .toList();
+        if (user != null && !isSuperOrSemAdmin) {
+            if (isCoordinator) {
+                list = list.stream()
+                        .filter(b -> seminarService.isHallAssigned(user.getAssignedHallIds(), b.getHallId())
+                                || UnifiedRequestService.isRequestedByUser(b.getRequestedBy(), user))
+                        .toList();
+            } else {
+                list = list.stream()
+                        .filter(b -> UnifiedRequestService.isRequestedByUser(b.getRequestedBy(), user))
+                        .toList();
+            }
         }
         return ResponseEntity.ok(ApiResponse.ok("Booked slots in date range", list));
     }

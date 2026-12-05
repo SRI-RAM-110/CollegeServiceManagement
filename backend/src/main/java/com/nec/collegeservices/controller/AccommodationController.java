@@ -266,7 +266,7 @@ public class AccommodationController {
     }
 
     @RequestMapping(value = {"/requests/{id}/approve-cancellation", "/requests/{id}/cancel/approve"}, method = {RequestMethod.PUT, RequestMethod.POST})
-    @PreAuthorize("hasAnyRole('CREATOR', 'AO_ADMIN', 'ACCOMMODATION_ADMIN')")
+    @PreAuthorize("hasAnyRole('CREATOR', 'AO_ADMIN', 'ACCOMMODATION_ADMIN', 'BOYS_HOSTEL_ADMIN', 'GIRLS_HOSTEL_ADMIN')")
     public ResponseEntity<ApiResponse<AccommodationRequest>> approveCancellation(@PathVariable String id) {
         User user = authService.getCurrentUser();
         AccommodationRequest approved = accommodationService.approveCancellation(id, user);
@@ -274,7 +274,7 @@ public class AccommodationController {
     }
 
     @RequestMapping(value = {"/requests/{id}/reject-cancellation", "/requests/{id}/cancel/reject"}, method = {RequestMethod.PUT, RequestMethod.POST})
-    @PreAuthorize("hasAnyRole('CREATOR', 'AO_ADMIN', 'ACCOMMODATION_ADMIN')")
+    @PreAuthorize("hasAnyRole('CREATOR', 'AO_ADMIN', 'ACCOMMODATION_ADMIN', 'BOYS_HOSTEL_ADMIN', 'GIRLS_HOSTEL_ADMIN')")
     public ResponseEntity<ApiResponse<AccommodationRequest>> rejectCancellation(
             @PathVariable String id,
             @RequestBody(required = false) RejectRequestDTO rejectDto) {
@@ -298,7 +298,7 @@ public class AccommodationController {
     }
 
     @RequestMapping(value = {"/requests/{id}/approve-reschedule", "/requests/{id}/reschedule/approve"}, method = {RequestMethod.PUT, RequestMethod.POST})
-    @PreAuthorize("hasAnyRole('CREATOR', 'AO_ADMIN', 'ACCOMMODATION_ADMIN')")
+    @PreAuthorize("hasAnyRole('CREATOR', 'AO_ADMIN', 'ACCOMMODATION_ADMIN', 'BOYS_HOSTEL_ADMIN', 'GIRLS_HOSTEL_ADMIN')")
     public ResponseEntity<ApiResponse<AccommodationRequest>> approveReschedule(@PathVariable String id) {
         User user = authService.getCurrentUser();
         AccommodationRequest approved = accommodationService.approveReschedule(id, user);
@@ -306,7 +306,7 @@ public class AccommodationController {
     }
 
     @RequestMapping(value = {"/requests/{id}/reject-reschedule", "/requests/{id}/reschedule/reject"}, method = {RequestMethod.PUT, RequestMethod.POST})
-    @PreAuthorize("hasAnyRole('CREATOR', 'AO_ADMIN', 'ACCOMMODATION_ADMIN')")
+    @PreAuthorize("hasAnyRole('CREATOR', 'AO_ADMIN', 'ACCOMMODATION_ADMIN', 'BOYS_HOSTEL_ADMIN', 'GIRLS_HOSTEL_ADMIN')")
     public ResponseEntity<ApiResponse<AccommodationRequest>> rejectReschedule(
             @PathVariable String id,
             @RequestBody(required = false) RejectRequestDTO rejectDto) {

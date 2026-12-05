@@ -297,10 +297,8 @@ public class StationeryService {
             current = authService.getCurrentUser();
         } catch (Exception ignored) {}
 
-        // Self-approval guard: Non-admin requesters cannot approve their own requests
-        boolean isAuthorizedAdmin = current != null && (current.hasRole("CREATOR") || current.hasRole("AO_ADMIN") ||
-                current.hasRole("STATIONERY_ADMIN") || current.hasServicePermission("STATIONERY_ADMIN"));
-        if (!isAuthorizedAdmin && current != null && (UnifiedRequestService.isRequestedByUser(req.getRequestedBy(), current) ||
+        // Self-approval guard: Requesters cannot approve their own requests regardless of administrative role
+        if (current != null && (UnifiedRequestService.isRequestedByUser(req.getRequestedBy(), current) ||
                 (req.getRequesterUserId() != null && req.getRequesterUserId().equalsIgnoreCase(current.getUserId())))) {
             throw new BadRequestException("Self-approval is not permitted. Requesters cannot approve their own requests.");
         }

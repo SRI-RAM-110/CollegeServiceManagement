@@ -52,9 +52,16 @@ public class PushController {
     }
 
     @PostMapping("/unsubscribe")
-    public ResponseEntity<ApiResponse<Void>> unsubscribe(@RequestBody Map<String, String> payload) {
-        String endpoint = payload.get("endpoint");
-        pushService.unsubscribe(endpoint);
+    public ResponseEntity<ApiResponse<Void>> unsubscribe(@RequestBody(required = false) Map<String, String> payload) {
+        User user = authService.getCurrentUser();
+        if (user == null || user.getUserId() == null) {
+            return ResponseEntity.status(401).body(ApiResponse.error("Authentication required to unsubscribe push notifications"));
+        }
+        String endpoint = payload != null ? payload.get("endpoint") : null;
+        if (endpoint == null || endpoint.isBlank()) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("Subscription endpoint is required"));
+        }
+        pushService.unsubscribe(user.getUserId(), endpoint);
         return ResponseEntity.ok(ApiResponse.ok("Push subscription removed"));
     }
 

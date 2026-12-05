@@ -43,12 +43,25 @@ public class FcmService {
     @Value("${app.firebase.credentials-json:}")
     private String credentialsJson;
 
+    @Value("${app.fcm.enabled:true}")
+    private boolean fcmEnabled;
+
+    @Autowired(required = false)
+    private org.springframework.core.env.Environment environment;
+
     private boolean initialized = false;
     private FirebaseApp firebaseApp;
 
     @PostConstruct
     public void init() {
         try {
+            boolean isolatedMode = environment != null
+                    && environment.acceptsProfiles(org.springframework.core.env.Profiles.of("isolated-test"));
+            if (isolatedMode || !fcmEnabled) {
+                this.initialized = false;
+                log.info("FCM Service: Disabled in isolated-test / non-FCM mode.");
+                return;
+            }
             if (credentialsJson != null && !credentialsJson.isBlank()) {
                 log.info("FCM Service: Loading credentials from configured JSON string.");
                 try (InputStream stream = new ByteArrayInputStream(credentialsJson.trim().getBytes(StandardCharsets.UTF_8))) {

@@ -61,7 +61,7 @@ public class ReportService {
         boolean isAO = user.hasRole("CREATOR") || user.hasRole("AO_ADMIN");
         boolean isSemAdmin = user.hasRole("SEMINAR_ADMIN");
         boolean isSemCoord = user.hasRole("SEMINAR_COORDINATOR");
-        boolean isAccAdmin = user.hasRole("ACCOMMODATION_ADMIN");
+        boolean isAccAdmin = user.hasRole("ACCOMMODATION_ADMIN") || user.hasRole("BOYS_HOSTEL_ADMIN") || user.hasRole("GIRLS_HOSTEL_ADMIN");
         boolean isTransAdmin = user.hasRole("TRANSPORT_ADMIN");
         boolean isStatAdmin = user.hasRole("STATIONERY_ADMIN");
         boolean isMealsAdmin = user.hasRole("MEALS_ADMIN");
@@ -72,7 +72,15 @@ public class ReportService {
         boolean canViewAllDepts = isAO || isServiceAdmin || isSemCoord;
 
         List<String> allowedServices = new ArrayList<>();
-        allowedServices.addAll(List.of("SEMINAR_HALL", "ACCOMMODATION", "TRANSPORT", "STATIONERY", "MEALS"));
+        if (isAO || isDeptUser) {
+            allowedServices.addAll(List.of("SEMINAR_HALL", "ACCOMMODATION", "TRANSPORT", "STATIONERY", "MEALS"));
+        } else {
+            if (isSemAdmin || isSemCoord) allowedServices.add("SEMINAR_HALL");
+            if (isAccAdmin) allowedServices.add("ACCOMMODATION");
+            if (isTransAdmin) allowedServices.add("TRANSPORT");
+            if (isStatAdmin) allowedServices.add("STATIONERY");
+            if (isMealsAdmin) allowedServices.add("MEALS");
+        }
 
 
         // Available Halls
@@ -155,14 +163,15 @@ public class ReportService {
         // Date Range resolution
         DateRange range = resolveDateRange(filter);
 
-        // Fetch filtered items
+        // Fetch filtered items (strictly gated by user's allowedServices)
+        List<String> allowedSvcs = permissions.getAllowedServices();
         List<ReportDataDTO.ReportRecordDTO> records = new ArrayList<>();
 
-        boolean includeSeminar = shouldIncludeService(filter, "SEMINAR");
-        boolean includeAccom = shouldIncludeService(filter, "ACCOMMODATION");
-        boolean includeTransport = shouldIncludeService(filter, "TRANSPORT");
-        boolean includeStationery = shouldIncludeService(filter, "STATIONERY");
-        boolean includeMeals = shouldIncludeService(filter, "MEALS");
+        boolean includeSeminar = shouldIncludeService(filter, "SEMINAR") && allowedSvcs.stream().anyMatch(s -> isServiceMatch(s, "SEMINAR"));
+        boolean includeAccom = shouldIncludeService(filter, "ACCOMMODATION") && allowedSvcs.stream().anyMatch(s -> isServiceMatch(s, "ACCOMMODATION"));
+        boolean includeTransport = shouldIncludeService(filter, "TRANSPORT") && allowedSvcs.stream().anyMatch(s -> isServiceMatch(s, "TRANSPORT"));
+        boolean includeStationery = shouldIncludeService(filter, "STATIONERY") && allowedSvcs.stream().anyMatch(s -> isServiceMatch(s, "STATIONERY"));
+        boolean includeMeals = shouldIncludeService(filter, "MEALS") && allowedSvcs.stream().anyMatch(s -> isServiceMatch(s, "MEALS"));
 
         List<SeminarBooking> seminarList = new ArrayList<>();
         List<AccommodationRequest> accomList = new ArrayList<>();
@@ -345,6 +354,25 @@ public class ReportService {
                 }
             } else if (allowedHallIds.size() == 1) {
                 filter.setHallId(allowedHallIds.get(0));
+            }
+        }
+
+        // 3. Service Enforcement: Service Admins & Seminar Coordinators can only access their authorized services!
+        if (!permissions.isAOAdmin() && !permissions.isDepartmentUser()) {
+            List<String> allowedSvcs = permissions.getAllowedServices();
+            if (filter.getService() != null && !filter.getService().isBlank() && !filter.getService().equalsIgnoreCase("ALL")) {
+                boolean allowed = allowedSvcs.stream().anyMatch(s -> isServiceMatch(s, filter.getService()));
+                if (!allowed) {
+                    throw new AccessDeniedException("You are not authorized to access reports for service: " + filter.getService());
+                }
+            }
+            if (filter.getServices() != null && !filter.getServices().isEmpty() && !filter.getServices().contains("ALL")) {
+                for (String reqSvc : filter.getServices()) {
+                    boolean allowed = allowedSvcs.stream().anyMatch(s -> isServiceMatch(s, reqSvc));
+                    if (!allowed) {
+                        throw new AccessDeniedException("You are not authorized to access reports for service: " + reqSvc);
+                    }
+                }
             }
         }
     }

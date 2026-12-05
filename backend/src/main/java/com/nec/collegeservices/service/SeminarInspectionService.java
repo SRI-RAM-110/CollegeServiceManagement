@@ -304,7 +304,7 @@ public class SeminarInspectionService {
             if (insp.getCoordinatorUserId() != null && insp.getCoordinatorUserId().equalsIgnoreCase(user.getUserId())) {
                 return true;
             }
-            if (user.getAssignedHallIds() != null && user.getAssignedHallIds().contains(insp.getHallId())) {
+            if (user.isAssignedToHall(insp.getHallId())) {
                 return true;
             }
         }
@@ -313,7 +313,7 @@ public class SeminarInspectionService {
             if (insp.getTechnicianUserId() != null && insp.getTechnicianUserId().equalsIgnoreCase(user.getUserId())) {
                 return true;
             }
-            if (user.getAssignedHallIds() != null && user.getAssignedHallIds().contains(insp.getHallId())) {
+            if (user.isAssignedToHall(insp.getHallId())) {
                 return true;
             }
         }
@@ -337,7 +337,7 @@ public class SeminarInspectionService {
         if (!user.hasRole("SEMINAR_TECHNICIAN")) {
             throw new AccessDeniedException("Only designated Seminar Equipment Technicians can perform and submit inspections.");
         }
-        if (user.getAssignedHallIds() != null && user.getAssignedHallIds().contains(insp.getHallId())) {
+        if (user.isAssignedToHall(insp.getHallId())) {
             return;
         }
         if (insp.getTechnicianUserId() != null && insp.getTechnicianUserId().equalsIgnoreCase(user.getUserId())) {

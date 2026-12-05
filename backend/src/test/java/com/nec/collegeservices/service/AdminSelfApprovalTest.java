@@ -65,7 +65,7 @@ public class AdminSelfApprovalTest {
     }
 
     @Test
-    @DisplayName("1. Seminar: Authorized Admin who created booking can approve their own request")
+    @DisplayName("1. Seminar: Admin who created booking CANNOT self-approve their own request")
     void testSeminarAdminCanApproveOwnBooking() {
         User seminarAdmin = User.builder()
                 .userId("admin_sem")
@@ -91,19 +91,24 @@ public class AdminSelfApprovalTest {
         when(seminarBookingRepository.findById("SEM_001")).thenReturn(Optional.of(booking));
         when(seminarBookingRepository.findActiveBookingsForHallAndDate(anyString(), anyString())).thenReturn(Collections.emptyList());
 
-        SeminarBooking result = seminarService.approveBooking("SEM_001", seminarAdmin);
-
-        assertNotNull(result);
-        assertEquals("APPROVED", result.getStatus());
-        assertEquals("Seminar Admin", result.getApprovedBy());
+        assertThrows(BadRequestException.class, () -> seminarService.approveBooking("SEM_001", seminarAdmin));
     }
 
     @Test
-    @DisplayName("1b. Seminar: AO Admin in ADMIN department can approve their own request (e.g. AO-SEM-0038)")
+    @DisplayName("1b. Seminar: AO Admin CANNOT self-approve their own booking; independent AO Admin CAN approve")
     void testAOAdminCanApproveOwnSeminarBooking() {
         User aoAdmin = User.builder()
                 .userId("AO001")
                 .name("Administrative Officer")
+                .role("AO_ADMIN")
+                .roles(List.of("AO_ADMIN"))
+                .department("ADMIN")
+                .active(true)
+                .build();
+
+        User independentAoAdmin = User.builder()
+                .userId("AO002")
+                .name("Principal AO")
                 .role("AO_ADMIN")
                 .roles(List.of("AO_ADMIN"))
                 .department("ADMIN")
@@ -126,11 +131,12 @@ public class AdminSelfApprovalTest {
         when(seminarBookingRepository.findById("SEM_AO_038")).thenReturn(Optional.of(booking));
         when(seminarBookingRepository.findActiveBookingsForHallAndDate(anyString(), anyString())).thenReturn(Collections.emptyList());
 
-        SeminarBooking result = seminarService.approveBooking("SEM_AO_038", aoAdmin);
+        assertThrows(BadRequestException.class, () -> seminarService.approveBooking("SEM_AO_038", aoAdmin));
 
+        SeminarBooking result = seminarService.approveBooking("SEM_AO_038", independentAoAdmin);
         assertNotNull(result);
         assertEquals("APPROVED", result.getStatus());
-        assertEquals("Administrative Officer", result.getApprovedBy());
+        assertEquals("Principal AO", result.getApprovedBy());
     }
 
     @Test
@@ -175,7 +181,7 @@ public class AdminSelfApprovalTest {
                 .bookingId("CSE-SEM-003")
                 .hallId("SH-1")
                 .hallName("Seminar Hall 1")
-                .requesterUserId("admin_sem")
+                .requesterUserId("faculty_01")
                 .date("2026-11-15")
                 .slot("FULL_DAY")
                 .status("PENDING")
@@ -198,7 +204,7 @@ public class AdminSelfApprovalTest {
     }
 
     @Test
-    @DisplayName("4. Transport: Authorized Admin who created transport request can approve their own request")
+    @DisplayName("4. Transport: Admin who created transport request CANNOT self-approve")
     void testTransportAdminCanApproveOwnRequest() {
         User transportAdmin = User.builder()
                 .userId("admin_trans")
@@ -221,11 +227,7 @@ public class AdminSelfApprovalTest {
 
         when(transportRequestRepository.findById("TR_001")).thenReturn(Optional.of(req));
 
-        TransportRequest result = transportService.approveRequest("TR_001");
-
-        assertNotNull(result);
-        assertEquals("APPROVED", result.getStatus());
-        assertEquals("Transport Incharge", result.getApprovedBy());
+        assertThrows(BadRequestException.class, () -> transportService.approveRequest("TR_001"));
     }
 
     @Test
@@ -254,7 +256,7 @@ public class AdminSelfApprovalTest {
     }
 
     @Test
-    @DisplayName("6. Meals: Authorized Admin who created meal request can approve their own request")
+    @DisplayName("6. Meals: Admin who created meal request CANNOT self-approve")
     void testMealAdminCanApproveOwnRequest() {
         User mealAdmin = User.builder()
                 .userId("admin_meals")
@@ -276,11 +278,7 @@ public class AdminSelfApprovalTest {
 
         when(mealRequestRepository.findById("MEAL_001")).thenReturn(Optional.of(req));
 
-        MealRequest result = mealService.approveRequest("MEAL_001");
-
-        assertNotNull(result);
-        assertEquals("APPROVED", result.getStatus());
-        assertEquals("Meals Manager", result.getApprovedBy());
+        assertThrows(BadRequestException.class, () -> mealService.approveRequest("MEAL_001"));
     }
 
     @Test
@@ -309,7 +307,7 @@ public class AdminSelfApprovalTest {
     }
 
     @Test
-    @DisplayName("8. Stationery: Authorized Admin who created stationery request can approve their own request")
+    @DisplayName("8. Stationery: Admin who created stationery request CANNOT self-approve")
     void testStationeryAdminCanApproveOwnRequest() {
         User stationeryAdmin = User.builder()
                 .userId("admin_stat")
@@ -331,11 +329,7 @@ public class AdminSelfApprovalTest {
 
         when(stationeryRequestRepository.findById("STAT_001")).thenReturn(Optional.of(req));
 
-        StationeryRequest result = stationeryService.approveRequest("STAT_001", "Approved for office use");
-
-        assertNotNull(result);
-        assertEquals("APPROVED", result.getStatus());
-        assertEquals("Stationery Head", result.getApprovedBy());
+        assertThrows(BadRequestException.class, () -> stationeryService.approveRequest("STAT_001", "Approved for office use"));
     }
 
     @Test
@@ -364,11 +358,19 @@ public class AdminSelfApprovalTest {
     }
 
     @Test
-    @DisplayName("10. Accommodation: Authorized Hostel/AO Admin who created request can approve their own request")
+    @DisplayName("10. Accommodation: AO Admin who created request CANNOT self-approve; independent AO Admin CAN approve")
     void testAccommodationAdminCanApproveOwnRequest() {
         User aoAdmin = User.builder()
                 .userId("admin_ao")
                 .name("Administrative Officer")
+                .role("AO_ADMIN")
+                .roles(List.of("AO_ADMIN"))
+                .active(true)
+                .build();
+
+        User independentAoAdmin = User.builder()
+                .userId("admin_ao_2")
+                .name("Principal AO")
                 .role("AO_ADMIN")
                 .roles(List.of("AO_ADMIN"))
                 .active(true)
@@ -390,11 +392,12 @@ public class AdminSelfApprovalTest {
         when(accommodationRequestRepository.findById("ACC_001")).thenReturn(Optional.of(req));
         when(accommodationRequestRepository.findActiveBookingsForRoom(anyString())).thenReturn(Collections.emptyList());
 
-        AccommodationRequest result = accommodationService.approveRequest("ACC_001", aoAdmin);
+        assertThrows(BadRequestException.class, () -> accommodationService.approveRequest("ACC_001", aoAdmin));
 
+        AccommodationRequest result = accommodationService.approveRequest("ACC_001", independentAoAdmin);
         assertNotNull(result);
         assertEquals("APPROVED", result.getStatus());
-        assertEquals("Administrative Officer", result.getApprovedBy());
+        assertEquals("Principal AO", result.getApprovedBy());
     }
 
     @Test

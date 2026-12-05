@@ -227,16 +227,16 @@ public class SecurityConfig {
                 .requestMatchers("/api/seminar/**")
                     .hasAnyRole("CREATOR", "AO_ADMIN", "SEMINAR_ADMIN", "SEMINAR_COORDINATOR", "DEPARTMENT_USER", "DEPARTMENT_HOD", "SEMINAR_TECHNICIAN")
 
-                // Accommodation Module: Accessible by CREATOR, AO_ADMIN, ACCOMMODATION_ADMIN, and DEPARTMENT_USER / DEPARTMENT_HOD
+                // Accommodation Module: Accessible by CREATOR, AO_ADMIN, ACCOMMODATION_ADMIN, BOYS_HOSTEL_ADMIN, GIRLS_HOSTEL_ADMIN, and DEPARTMENT_USER / DEPARTMENT_HOD
                 .requestMatchers("/api/accommodation/requests/*/approve", "/api/accommodation/requests/*/reject",
                                  "/api/accommodation/requests/*/cancel/approve", "/api/accommodation/requests/*/cancel/reject",
                                  "/api/accommodation/requests/*/approve-cancellation", "/api/accommodation/requests/*/reject-cancellation",
                                  "/api/accommodation/requests/*/reschedule/approve", "/api/accommodation/requests/*/reschedule/reject",
                                  "/api/accommodation/requests/*/approve-reschedule", "/api/accommodation/requests/*/reject-reschedule",
                                  "/api/accommodation/test-fixture/**")
-                    .hasAnyRole("CREATOR", "AO_ADMIN", "ACCOMMODATION_ADMIN")
+                    .hasAnyRole("CREATOR", "AO_ADMIN", "ACCOMMODATION_ADMIN", "BOYS_HOSTEL_ADMIN", "GIRLS_HOSTEL_ADMIN")
                 .requestMatchers("/api/accommodation/**")
-                    .hasAnyRole("CREATOR", "AO_ADMIN", "ACCOMMODATION_ADMIN", "DEPARTMENT_USER", "DEPARTMENT_HOD")
+                    .hasAnyRole("CREATOR", "AO_ADMIN", "ACCOMMODATION_ADMIN", "BOYS_HOSTEL_ADMIN", "GIRLS_HOSTEL_ADMIN", "DEPARTMENT_USER", "DEPARTMENT_HOD")
 
                 // Transport Module: Accessible by CREATOR, AO_ADMIN, TRANSPORT_ADMIN, and DEPARTMENT_USER / DEPARTMENT_HOD
                 .requestMatchers("/api/transport/requests/*/approve", "/api/transport/requests/*/reject")
@@ -262,8 +262,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/ao/**", "/api/admin/users/**")
                     .hasAnyRole("CREATOR", "AO_ADMIN")
 
-                // Production Email Attachment Test Endpoint: Strictly AO_ADMIN only
-                .requestMatchers("/api/admin/email/**").hasRole("AO_ADMIN")
+                // Production Email Attachment Test Endpoint & Notification Test Email: Strictly AO_ADMIN only
+                .requestMatchers("/api/admin/email/**", "/api/notifications/test-email").hasRole("AO_ADMIN")
 
                 // Electrical Issue Management: Accessible strictly by AO_ADMIN, SEMINAR_TECHNICIAN, ELECTRICIAN
                 .requestMatchers("/api/electrical-issues/**")

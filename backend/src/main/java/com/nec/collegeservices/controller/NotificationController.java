@@ -7,6 +7,7 @@ import com.nec.collegeservices.service.AuthService;
 import com.nec.collegeservices.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -25,12 +26,17 @@ public class NotificationController {
     private com.nec.collegeservices.service.EmailService emailService;
 
     @PostMapping("/test-email")
+    @PreAuthorize("hasRole('AO_ADMIN')")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> sendTestEmail(
             @RequestParam(required = false) String targetEmail) {
         User user = authService.getCurrentUser();
         if (user == null) {
             return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.error("Unauthorized"));
+        }
+        if (!user.hasRole("AO_ADMIN")) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error("Forbidden: Only AO_ADMIN is authorized to dispatch test emails."));
         }
         if (targetEmail == null || targetEmail.isBlank()) {
             return ResponseEntity.badRequest()

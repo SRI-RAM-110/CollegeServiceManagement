@@ -115,6 +115,7 @@
 
 /* Spacing Helpers */
 .space-y-1 > * + * { margin-top: 4px; }
+.space-y-1\.5 > * + * { margin-top: 6px; }
 .space-y-2 > * + * { margin-top: 8px; }
 .space-y-2\.5 > * + * { margin-top: 10px; }
 .space-y-3 > * + * { margin-top: 12px; }
@@ -274,6 +275,10 @@
 
 /* Backgrounds */
 .bg-slate-950 { background-color: var(--arctic-bg); }
+.bg-slate-950\/80 { background-color: rgba(8, 20, 38, 0.80); }
+.bg-slate-950\/60 { background-color: rgba(8, 20, 38, 0.60); }
+.bg-slate-950\/50 { background-color: rgba(8, 20, 38, 0.50); }
+.bg-slate-950\/40 { background-color: rgba(8, 20, 38, 0.40); }
 .bg-slate-900 { background-color: var(--arctic-bg-secondary); }
 .bg-slate-900\/90 { background-color: rgba(11, 27, 48, 0.90); }
 .bg-slate-900\/80 { background-color: rgba(11, 27, 48, 0.80); }
@@ -308,6 +313,7 @@
 .bg-blue-600\/15 { background-color: rgba(37, 99, 235, 0.15) !important; }
 .bg-purple-600\/15 { background-color: rgba(147, 51, 234, 0.15) !important; }
 .bg-emerald-600\/15 { background-color: rgba(16, 185, 129, 0.15) !important; }
+.bg-amber-950\/20 { background-color: rgba(69, 26, 3, 0.20); }
 .border-blue-500 { border-color: #3b82f6 !important; }
 .border-purple-500 { border-color: #a855f7 !important; }
 .border-emerald-500 { border-color: #10b981 !important; }
@@ -386,6 +392,8 @@
 .text-blue-400 { color: var(--arctic-blue); }
 .text-blue-300 { color: var(--arctic-blue-bright); }
 .text-emerald-400 { color: var(--success); }
+.text-cyan-400 { color: #22d3ee; }
+.text-amber-300 { color: #fcd34d; }
 .text-amber-400 { color: var(--warning); }
 .text-rose-200 { color: #fecdd3; }
 .text-rose-300 { color: #fda4af; }

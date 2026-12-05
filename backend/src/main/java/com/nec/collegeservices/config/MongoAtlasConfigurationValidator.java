@@ -6,16 +6,19 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 
 /**
  * Validates that the application is configured strictly to connect to the authoritative
- * MongoDB Atlas cloud database and prohibits any local MongoDB (localhost / 127.0.0.1) connection.
+ * MongoDB Atlas cloud database in production/default mode, and strictly to the local
+ * isolated 'collegeservices_test' database when the 'isolated-test' profile is active.
  */
 @Configuration
 public class MongoAtlasConfigurationValidator {
 
     private static final Logger logger = LoggerFactory.getLogger(MongoAtlasConfigurationValidator.class);
     public static final String REQUIRED_DATABASE_NAME = "collegeservices_db";
+    public static final String ISOLATED_TEST_DATABASE_NAME = "collegeservices_test";
 
     @Autowired(required = false)
     private Environment environment;
@@ -26,7 +29,49 @@ public class MongoAtlasConfigurationValidator {
             return;
         }
         String mongoUri = environment.getProperty("spring.data.mongodb.uri");
-        validateMongoUri(mongoUri);
+        if (environment.acceptsProfiles(Profiles.of("isolated-test"))) {
+            validateIsolatedTestUri(mongoUri);
+        } else {
+            validateMongoUri(mongoUri);
+        }
+    }
+
+    public void validateIsolatedTestUri(String mongoUri) {
+        if (mongoUri == null || mongoUri.trim().isEmpty()) {
+            throw new IllegalStateException(
+                    "ISOLATED-TEST GUARD: spring.data.mongodb.uri is mandatory in isolated-test mode " +
+                    "and must target local MongoDB database '" + ISOLATED_TEST_DATABASE_NAME + "'."
+            );
+        }
+
+        String normalized = mongoUri.trim().toLowerCase();
+
+        if (normalized.startsWith("mongodb+srv://") || normalized.contains("mongodb.net")) {
+            throw new IllegalStateException(
+                    "ISOLATED-TEST VIOLATION: MongoDB Atlas URI is strictly prohibited in isolated-test mode."
+            );
+        }
+
+        if (!normalized.contains("localhost") && !normalized.contains("127.0.0.1")) {
+            throw new IllegalStateException(
+                    "ISOLATED-TEST VIOLATION: Only local MongoDB (localhost / 127.0.0.1) is permitted in isolated-test mode."
+            );
+        }
+
+        if (normalized.contains("/" + REQUIRED_DATABASE_NAME)) {
+            throw new IllegalStateException(
+                    "ISOLATED-TEST VIOLATION: Production database '" + REQUIRED_DATABASE_NAME + "' is strictly prohibited in isolated-test mode."
+            );
+        }
+
+        if (!normalized.contains("/" + ISOLATED_TEST_DATABASE_NAME)) {
+            throw new IllegalStateException(
+                    "ISOLATED-TEST VIOLATION: Isolated test execution must target '/" + ISOLATED_TEST_DATABASE_NAME + "'."
+            );
+        }
+
+        logger.info("Isolated test MongoDB configuration verified (local-only database: {}).",
+                ISOLATED_TEST_DATABASE_NAME);
     }
 
     public void validateMongoUri(String mongoUri) {
