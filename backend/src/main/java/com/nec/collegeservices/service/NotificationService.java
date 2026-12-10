@@ -25,6 +25,12 @@ public class NotificationService {
 
     public Notification sendNotification(String recipientRole, String recipientDept, String recipientUserId,
                                          String title, String message, String service, String type, String referenceId) {
+        return sendNotification(recipientRole, recipientDept, recipientUserId, title, message, service, type, referenceId, true);
+    }
+
+    public Notification sendNotification(String recipientRole, String recipientDept, String recipientUserId,
+                                         String title, String message, String service, String type, String referenceId,
+                                         boolean sendEmail) {
         Notification notification = Notification.builder()
                 .recipientRole(recipientRole != null ? recipientRole : "ALL")
                 .recipientDept(recipientDept != null ? recipientDept : "ALL")
@@ -62,10 +68,12 @@ public class NotificationService {
         }
 
         // Dispatch email notification asynchronously (non-blocking, failure isolated)
-        try {
-            emailService.sendNotificationEmailAsync(saved);
-        } catch (Exception e) {
-            // Email delivery failure must never break core notification or business logic
+        if (sendEmail) {
+            try {
+                emailService.sendNotificationEmailAsync(saved);
+            } catch (Exception e) {
+                // Email delivery failure must never break core notification or business logic
+            }
         }
 
         return saved;

@@ -21,8 +21,9 @@ import {
   CheckCircle2,
   MapPin,
   RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
-import { requestsApi, seminarApi, accommodationApi } from '../../services/api';
+import { requestsApi, seminarApi, accommodationApi, seminarInspectionApi } from '../../services/api';
 import { useNotifications } from '../../context/NotificationContext';
 import { useAuth } from '../../context/AuthContext';
 import { StatCard } from '../../components/common/StatCard';
@@ -30,6 +31,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { QuickCalendar } from '../../components/calendar/QuickCalendar';
 import { Modal } from '../../components/common/Modal';
 import { RequestDetailsModal } from '../../components/common/RequestDetailsModal';
+import SeminarInspectionModal from '../../components/seminar/SeminarInspectionModal';
 import { getTodayStr, getDateOffsetStr, formatDateDisplay, isSlotPassedForDate, getSameDayDeadlineRejectionMessage } from '../../utils/dateUtils';
 
 const SERVICE_TABS = [
@@ -55,6 +57,8 @@ export const MyRequests = () => {
   const [selectedStatus, setSelectedStatus] = useState(searchParams.get('status') || 'ALL');
   const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
   const [selectedReqModal, setSelectedReqModal] = useState(null);
+  const [inspectionsMap, setInspectionsMap] = useState({});
+  const [activeInspectionModal, setActiveInspectionModal] = useState(null);
 
   // Cancellation Modal State
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -91,6 +95,24 @@ export const MyRequests = () => {
       });
       if (res.data) {
         setRequests(res.data);
+      }
+      try {
+        const inspRes = await seminarInspectionApi.getInspections();
+        const inspList = Array.isArray(inspRes?.data) ? inspRes.data : [];
+        const map = {};
+        inspList.forEach((insp) => {
+          if (insp.bookingId) {
+            if (insp.occurrenceDate) {
+              map[`${insp.bookingId}_${insp.occurrenceDate}`] = insp;
+            }
+            if (!map[insp.bookingId]) {
+              map[insp.bookingId] = insp;
+            }
+          }
+        });
+        setInspectionsMap(map);
+      } catch (inspErr) {
+        console.warn('Could not load seminar inspections for table actions:', inspErr);
       }
     } catch (e) {
       showToast('Failed to load departmental requests', 'error');
@@ -511,7 +533,7 @@ export const MyRequests = () => {
 
                     return (
                       <tr key={r.id || r.requestId}>
-                        <td className="table-cell-service font-mono">
+                        <td className="table-cell-service font-mono whitespace-nowrap">
                           <div>{r.requestId}</div>
                           {raw.seriesId && (
                             <div className="text-[10px] text-blue-400 font-mono flex items-center gap-1 mt-0.5">
@@ -519,7 +541,7 @@ export const MyRequests = () => {
                             </div>
                           )}
                         </td>
-                        <td className="table-cell-date">{formatDateDisplay(r.date)}</td>
+                        <td className="table-cell-date whitespace-nowrap">{formatDateDisplay(r.date)}</td>
                         <td>
                           <div>
                             <span className="service-badge-inline">
@@ -581,6 +603,48 @@ export const MyRequests = () => {
                             >
                               <Eye size={13} /> View
                             </button>
+
+                            {(() => {
+                              if (!isSeminar || r.status === 'CANCELLED') return null;
+                              const insp = inspectionsMap[`${r.requestId}_${r.date}`] || inspectionsMap[r.requestId];
+                              if (!insp || insp.overallStatus === 'CANCELLED') return null;
+                              const preDone = insp.preEventStatus === 'COMPLETED';
+                              const postDone = insp.postEventStatus === 'COMPLETED';
+                              if (preDone && postDone) {
+                                return (
+                                  <button
+                                    onClick={() => setActiveInspectionModal({ inspection: insp, mode: 'VIEW' })}
+                                    className="btn btn-outline table-action-btn text-emerald-400 hover:text-emerald-300 border-emerald-500/40"
+                                    title="View Pre & Post Inspection Report"
+                                  >
+                                    <ShieldCheck size={13} /> View Report
+                                  </button>
+                                );
+                              }
+                              if (preDone) {
+                                return (
+                                  <button
+                                    onClick={() => setActiveInspectionModal({ inspection: insp, mode: 'VIEW_PRE' })}
+                                    className="btn btn-outline table-action-btn text-cyan-400 hover:text-cyan-300 border-cyan-500/40"
+                                    title="View Pre-Event Inspection Report"
+                                  >
+                                    <ShieldCheck size={13} /> Pre Report
+                                  </button>
+                                );
+                              }
+                              if (postDone) {
+                                return (
+                                  <button
+                                    onClick={() => setActiveInspectionModal({ inspection: insp, mode: 'VIEW_POST' })}
+                                    className="btn btn-outline table-action-btn text-amber-400 hover:text-amber-300 border-amber-500/40"
+                                    title="View Post-Event Inspection Report"
+                                  >
+                                    <ShieldCheck size={13} /> Post Report
+                                  </button>
+                                );
+                              }
+                              return null;
+                            })()}
 
                             {canCancel && (
                               <button
@@ -985,6 +1049,16 @@ export const MyRequests = () => {
           isOpen={!!selectedReqModal}
           onClose={() => setSelectedReqModal(null)}
           request={selectedReqModal}
+        />
+      )}
+
+      {/* Direct Seminar Inspection Report Modal */}
+      {activeInspectionModal && (
+        <SeminarInspectionModal
+          isOpen={true}
+          onClose={() => setActiveInspectionModal(null)}
+          inspection={activeInspectionModal.inspection}
+          mode={activeInspectionModal.mode}
         />
       )}
     </div>

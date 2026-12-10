@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { StatusBadge } from './StatusBadge';
 import { PdfPreviewModal } from './PdfPreviewModal';
 import { CancelApprovedModal } from './CancelApprovedModal';
+import SeminarInspectionModal from '../seminar/SeminarInspectionModal';
 import { downloadOrOpenPdf } from '../../utils/fileDownloader';
 
 export const RequestDetailsModal = ({
@@ -24,15 +25,17 @@ export const RequestDetailsModal = ({
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
-  const [inspection, setInspection] = useState(null);
-  const [downloadingReport, setDownloadingReport] = useState(false);
+  const [inspections, setInspections] = useState([]);
+  const [downloadingReportKey, setDownloadingReportKey] = useState(null);
+  const [activeInspectionModal, setActiveInspectionModal] = useState(null);
 
   const reqId = request?.requestId || request?.bookingId || request?.id;
 
   useEffect(() => {
     if (!isOpen || !reqId) {
       setCachedPdfBlob(null);
-      setInspection(null);
+      setInspections([]);
+      setActiveInspectionModal(null);
       return;
     }
 
@@ -56,17 +59,38 @@ export const RequestDetailsModal = ({
 
     fetchFullDetails();
 
-    // Fetch seminar inspection record if applicable
+    // Fetch seminar inspection record(s) if applicable
     const isSeminar = request?.service === 'Seminar Hall' || request?.serviceCategory === 'SEMINAR';
     if (isSeminar) {
-      seminarInspectionApi.getInspectionByBooking(reqId, request?.date || request?.rawObject?.date)
+      seminarInspectionApi.getInspectionsByBooking(reqId)
         .then((res) => {
-          if (!isCancelled && res?.data) {
-            setInspection(res.data);
+          const list = Array.isArray(res?.data) ? res.data : (res?.data ? [res.data] : []);
+          if (!isCancelled) {
+            if (list.length > 0) {
+              setInspections(list);
+            } else {
+              seminarInspectionApi.getInspectionByBooking(reqId, request?.date || request?.rawObject?.date)
+                .then((singleRes) => {
+                  if (!isCancelled && singleRes?.data) {
+                    setInspections([singleRes.data]);
+                  }
+                })
+                .catch(() => {
+                  if (!isCancelled) setInspections([]);
+                });
+            }
           }
         })
         .catch(() => {
-          if (!isCancelled) setInspection(null);
+          seminarInspectionApi.getInspectionByBooking(reqId, request?.date || request?.rawObject?.date)
+            .then((singleRes) => {
+              if (!isCancelled && singleRes?.data) {
+                setInspections([singleRes.data]);
+              }
+            })
+            .catch(() => {
+              if (!isCancelled) setInspections([]);
+            });
         });
     }
 
@@ -161,18 +185,43 @@ export const RequestDetailsModal = ({
     }
   };
 
-  const handleDownloadInspectionPdf = async () => {
-    if (!inspection || downloadingReport) return;
+  const handleDownloadInspectionPdf = async (insp, stage = null) => {
+    if (!insp || downloadingReportKey) return;
+    const key = `${insp.id}-${stage || 'ALL'}`;
     try {
-      setDownloadingReport(true);
-      const res = await seminarInspectionApi.downloadPdf(inspection.id);
-      const filename = `NEC_Inspection_Report_${inspection.bookingId}_${inspection.occurrenceDate}.pdf`;
-      await downloadOrOpenPdf(new Blob([res.data], { type: 'application/pdf' }), filename);
+      setDownloadingReportKey(key);
+      const res = await seminarInspectionApi.downloadPdf(insp.id, stage);
+      const rawBlob = res instanceof Blob ? res : (res?.data ?? res);
+      const prefix =
+        stage === 'PRE_EVENT'
+          ? 'NEC_PreEvent_Inspection_Report_'
+          : stage === 'POST_EVENT'
+            ? 'NEC_PostEvent_Inspection_Report_'
+            : 'NEC_Inspection_Report_';
+      const filename = `${prefix}${insp.bookingId}_${insp.occurrenceDate}.pdf`;
+      await downloadOrOpenPdf(new Blob([rawBlob], { type: 'application/pdf' }), filename);
     } catch (e) {
       console.error('Failed to download inspection report:', e);
       alert(e?.response?.data?.message || e?.message || 'Failed to download inspection report');
     } finally {
-      setDownloadingReport(false);
+      setDownloadingReportKey(null);
+    }
+  };
+
+  const formatInspectionDateTime = (dt) => {
+    if (!dt) return '—';
+    try {
+      const parsed = new Date(dt);
+      if (Number.isNaN(parsed.getTime())) return String(dt);
+      return parsed.toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return String(dt);
     }
   };
 
@@ -399,57 +448,152 @@ export const RequestDetailsModal = ({
                     </div>
                   )}
 
-                  {/* Seminar Hall Inspection & Readiness Audit Block */}
-                  {inspection && (
-                    <div className="doc-view-cell doc-view-span-full" style={{ backgroundColor: 'rgba(14, 116, 144, 0.1)', borderColor: 'rgba(14, 116, 144, 0.35)' }}>
-                      <div className="flex items-center justify-between pb-2 border-b border-cyan-800/40">
+                  {/* Seminar Inspection Reports Section */}
+                  {inspections.length > 0 && (
+                    <div className="doc-view-cell doc-view-span-full space-y-3" style={{ backgroundColor: 'rgba(14, 116, 144, 0.1)', borderColor: 'rgba(14, 116, 144, 0.35)' }}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-cyan-800/40">
                         <span className="doc-view-label text-cyan-300 font-bold tracking-wide">
-                          SEMINAR INSPECTION & FACILITY READINESS AUDIT
+                          SEMINAR INSPECTION REPORTS
                         </span>
-                        {inspection.overallStatus === 'COMPLETED' && (
-                          <button
-                            type="button"
-                            onClick={handleDownloadInspectionPdf}
-                            disabled={downloadingReport}
-                            className="btn btn-primary btn-sm flex items-center gap-1.5"
-                            style={{ padding: '3px 10px', fontSize: '11px', textTransform: 'none' }}
-                          >
-                            <Download size={13} />
-                            <span>{downloadingReport ? 'Downloading...' : 'Download Event Report (PDF)'}</span>
-                          </button>
-                        )}
+                        <span className="text-[11px] text-slate-400">
+                          {inspections.length > 1 ? `${inspections.length} Event Occurrences` : `Technician: ${inspections[0].technicianName || 'Assigned Technician'}`}
+                        </span>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2.5 text-xs">
-                        <div>
-                          <span className="text-slate-400 block text-[10px]">Pre-Event Audit</span>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded inline-block mt-0.5 ${
-                            inspection.preEventStatus === 'COMPLETED' ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30' : 'bg-slate-800 text-slate-300 border border-slate-700'
-                          }`}>
-                            {inspection.preEventStatus === 'COMPLETED' ? 'Completed & Satisfactory' : 'Pending Inspection'}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block text-[10px]">Post-Event Audit</span>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded inline-block mt-0.5 ${
-                            inspection.postEventStatus === 'COMPLETED' ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'
-                          }`}>
-                            {inspection.postEventStatus === 'COMPLETED' ? 'Completed & Handed Over' : 'Pending Conclusion'}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block text-[10px]">Assigned Technician</span>
-                          <span className="text-slate-200 block truncate font-medium mt-0.5">{inspection.technicianName || 'Campus AV Technician'}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block text-[10px]">Overall State</span>
-                          <span className="text-cyan-300 block font-semibold mt-0.5">{inspection.overallStatus}</span>
-                        </div>
-                      </div>
-                      {inspection.finalSummary?.damageIdentified && (
-                        <div className="mt-2.5 pt-2 border-t border-rose-800/40 text-rose-300 text-xs">
-                          <strong>Damages / Faults Noted:</strong> {inspection.finalSummary.damageDescription}
-                        </div>
-                      )}
+
+                      {inspections.map((insp, idx) => {
+                        const isInspCancelled = insp.overallStatus === 'CANCELLED';
+                        const preDone = !isInspCancelled && insp.preEventStatus === 'COMPLETED';
+                        const postDone = !isInspCancelled && insp.postEventStatus === 'COMPLETED';
+
+                        const preStatusLabel = isInspCancelled
+                          ? 'Cancelled'
+                          : insp.preEventStatus === 'COMPLETED'
+                            ? 'Completed'
+                            : insp.preEventStatus === 'IN_PROGRESS'
+                              ? 'In Progress'
+                              : 'Pending';
+
+                        const postStatusLabel = isInspCancelled
+                          ? 'Cancelled'
+                          : insp.postEventStatus === 'COMPLETED'
+                            ? 'Completed'
+                            : insp.preEventStatus !== 'COMPLETED'
+                              ? 'Locked'
+                              : insp.postEventStatus === 'IN_PROGRESS'
+                                ? 'In Progress'
+                                : 'Pending';
+
+                        return (
+                          <div key={insp.id || idx} className="rounded-lg bg-slate-900/70 border border-slate-800 p-3 space-y-2.5">
+                            {inspections.length > 1 && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pb-1.5 border-b border-slate-800">
+                                <span className="font-semibold text-slate-200">
+                                  Session #{insp.occurrenceIndex || idx + 1} • {formatDate(insp.occurrenceDate)} ({insp.slot})
+                                </span>
+                                <span className="text-slate-400">
+                                  Technician: {insp.technicianName || 'Assigned Technician'}
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                              {/* PRE-EVENT INSPECTION CARD */}
+                              <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800/90 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-cyan-300 text-[11px] tracking-wide">
+                                    PRE-EVENT INSPECTION
+                                  </span>
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                    preDone
+                                      ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/30'
+                                      : isInspCancelled
+                                        ? 'bg-rose-950/80 text-rose-300 border-rose-500/30'
+                                        : 'bg-slate-800 text-slate-300 border-slate-700'
+                                  }`}>
+                                    {preStatusLabel}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-400">
+                                  Completed: <span className="text-slate-200">{preDone ? formatInspectionDateTime(insp.preEventInspection?.inspectedAt) : 'Not completed yet'}</span>
+                                </div>
+                                {preDone && (
+                                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveInspectionModal({ inspection: insp, mode: 'VIEW_PRE' })}
+                                      className="btn btn-outline btn-sm flex items-center gap-1"
+                                      style={{ padding: '3px 9px', fontSize: '11px', textTransform: 'none' }}
+                                    >
+                                      <Eye size={12} />
+                                      <span>View Report</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownloadInspectionPdf(insp, 'PRE_EVENT')}
+                                      disabled={downloadingReportKey === `${insp.id}-PRE_EVENT`}
+                                      className="btn btn-primary btn-sm flex items-center gap-1"
+                                      style={{ padding: '3px 9px', fontSize: '11px', textTransform: 'none' }}
+                                    >
+                                      <Download size={12} />
+                                      <span>{downloadingReportKey === `${insp.id}-PRE_EVENT` ? 'Downloading...' : 'Download PDF'}</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* POST-EVENT INSPECTION CARD */}
+                              <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800/90 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-amber-300 text-[11px] tracking-wide">
+                                    POST-EVENT INSPECTION
+                                  </span>
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                    postDone
+                                      ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/30'
+                                      : isInspCancelled
+                                        ? 'bg-rose-950/80 text-rose-300 border-rose-500/30'
+                                        : 'bg-slate-800 text-slate-400 border-slate-700'
+                                  }`}>
+                                    {postStatusLabel}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-400">
+                                  Completed: <span className="text-slate-200">{postDone ? formatInspectionDateTime(insp.postEventInspection?.inspectedAt || insp.finalSummary?.completedAt) : 'Not completed yet'}</span>
+                                </div>
+                                {postDone && (
+                                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveInspectionModal({ inspection: insp, mode: 'VIEW_POST' })}
+                                      className="btn btn-outline btn-sm flex items-center gap-1"
+                                      style={{ padding: '3px 9px', fontSize: '11px', textTransform: 'none' }}
+                                    >
+                                      <Eye size={12} />
+                                      <span>View Report</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownloadInspectionPdf(insp, 'POST_EVENT')}
+                                      disabled={downloadingReportKey === `${insp.id}-POST_EVENT`}
+                                      className="btn btn-primary btn-sm flex items-center gap-1"
+                                      style={{ padding: '3px 9px', fontSize: '11px', textTransform: 'none' }}
+                                    >
+                                      <Download size={12} />
+                                      <span>{downloadingReportKey === `${insp.id}-POST_EVENT` ? 'Downloading...' : 'Download PDF'}</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {insp.finalSummary?.damageIdentified && (
+                              <div className="pt-1.5 border-t border-rose-800/40 text-rose-300 text-xs">
+                                <strong>Damages / Faults Noted:</strong> {insp.finalSummary.damageDescription || insp.finalSummary.technicianFinalRemarks || 'Issues identified during inspection.'}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -903,6 +1047,16 @@ export const RequestDetailsModal = ({
           requestId={reqId}
           service={service}
           existingBlob={cachedPdfBlob}
+        />
+      )}
+
+      {/* Seminar Inspection Report View Modal */}
+      {activeInspectionModal && (
+        <SeminarInspectionModal
+          isOpen={true}
+          onClose={() => setActiveInspectionModal(null)}
+          inspection={activeInspectionModal.inspection}
+          mode={activeInspectionModal.mode}
         />
       )}
     </>

@@ -721,6 +721,11 @@ public class PdfGenerationService {
     // =========================================================================
 
     public byte[] generateInspectionReportPdf(SeminarEventInspection inspection) {
+        return generateInspectionReportPdf(inspection, "ALL");
+    }
+
+    public byte[] generateInspectionReportPdf(SeminarEventInspection inspection, String stage) {
+        String normalizedStage = (stage == null || stage.isBlank()) ? "ALL" : stage.trim().toUpperCase();
         Document document = new Document(PageSize.A4, 36, 36, 40, 48);
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
 
@@ -732,22 +737,31 @@ public class PdfGenerationService {
             document.open();
 
             // 1. College Header
-            addInspectionHeader(document, inspection);
+            addInspectionHeader(document, inspection, normalizedStage);
 
             // 2. Section A: Event Information
             addInspectionEventInfo(document, inspection);
 
-            // 3. Section B: Pre-Event Inspection
-            addPreEventInspectionSection(document, inspection);
+            if ("PRE_EVENT".equals(normalizedStage)) {
+                addPreEventInspectionSection(document, inspection);
+                addIssuesAndMaintenanceSection(document, inspection);
+            } else if ("POST_EVENT".equals(normalizedStage)) {
+                addPostEventInspectionSection(document, inspection);
+                addIssuesAndMaintenanceSection(document, inspection);
+                addFinalSummarySection(document, inspection);
+            } else {
+                // 3. Section B: Pre-Event Inspection
+                addPreEventInspectionSection(document, inspection);
 
-            // 4. Section C: Post-Event Inspection
-            addPostEventInspectionSection(document, inspection);
+                // 4. Section C: Post-Event Inspection
+                addPostEventInspectionSection(document, inspection);
 
-            // 5. Section D: Issues & Maintenance
-            addIssuesAndMaintenanceSection(document, inspection);
+                // 5. Section D: Issues & Maintenance
+                addIssuesAndMaintenanceSection(document, inspection);
 
-            // 6. Section E: Final Event Summary
-            addFinalSummarySection(document, inspection);
+                // 6. Section E: Final Event Summary
+                addFinalSummarySection(document, inspection);
+            }
 
             // 7. Signatures
             addInspectionSignaturesSection(document);
@@ -760,7 +774,7 @@ public class PdfGenerationService {
         }
     }
 
-    private void addInspectionHeader(Document document, SeminarEventInspection inspection) throws DocumentException {
+    private void addInspectionHeader(Document document, SeminarEventInspection inspection, String stage) throws DocumentException {
         PdfPTable headerTable = new PdfPTable(2);
         headerTable.setWidthPercentage(100);
         headerTable.setWidths(new float[]{1.2f, 4.8f});
@@ -808,7 +822,12 @@ public class PdfGenerationService {
         banner.setSpacingBefore(8);
         banner.setSpacingAfter(10);
 
-        PdfPCell titleCell = new PdfPCell(new Phrase("NEC - SEMINAR EVENT INSPECTION REPORT", FONT_DOC_TITLE));
+        String bannerTitle = "PRE_EVENT".equals(stage)
+                ? "NEC - PRE-EVENT SEMINAR INSPECTION REPORT"
+                : ("POST_EVENT".equals(stage)
+                    ? "NEC - POST-EVENT SEMINAR INSPECTION REPORT"
+                    : "NEC - SEMINAR EVENT INSPECTION REPORT");
+        PdfPCell titleCell = new PdfPCell(new Phrase(bannerTitle, FONT_DOC_TITLE));
         titleCell.setBackgroundColor(BG_HEADER);
         titleCell.setBorderColor(BORDER_GRAY);
         titleCell.setPadding(6);

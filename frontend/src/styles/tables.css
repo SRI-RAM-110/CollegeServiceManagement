@@ -191,19 +191,19 @@ table.custom-table td button {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
-/* View button & icon-only action buttons in table rows */
-.custom-table td button.p-1\.5,
-.custom-table td button.p-1,
-.custom-table td button.p-2,
-.custom-table td button[title*="View"],
-.custom-table td button[title*="Details"],
-.custom-table td .btn-view,
-.custom-table td .action-view-btn,
-table td button[title*="View"],
-table td button[title*="Details"] {
+/* View button & icon-only action buttons in table rows (exclude labeled .table-action-btn) */
+.custom-table td button.p-1\.5:not(.table-action-btn),
+.custom-table td button.p-1:not(.table-action-btn),
+.custom-table td button.p-2:not(.table-action-btn),
+.custom-table td button[title*="View"]:not(.table-action-btn),
+.custom-table td button[title*="Details"]:not(.table-action-btn),
+.custom-table td .btn-view:not(.table-action-btn),
+.custom-table td .action-view-btn:not(.table-action-btn),
+table td button[title*="View"]:not(.table-action-btn),
+table td button[title*="Details"]:not(.table-action-btn) {
   min-width: 32px !important;
   min-height: 32px !important;
   width: 32px !important;
@@ -230,9 +230,9 @@ table td button[title*="Details"] {
     font-size: 0.82rem;
   }
 
-  .custom-table td button[title*="View"],
-  .custom-table td button[title*="Details"],
-  .custom-table td button.p-1\.5 {
+  .custom-table td button[title*="View"]:not(.table-action-btn),
+  .custom-table td button[title*="Details"]:not(.table-action-btn),
+  .custom-table td button.p-1\.5:not(.table-action-btn) {
     min-width: 34px !important;
     min-height: 34px !important;
     width: 34px !important;

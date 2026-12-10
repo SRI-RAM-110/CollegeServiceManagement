@@ -172,7 +172,7 @@ public class SeminarInspectionServiceTest {
         assertNotNull(insp.getPostEventInspection());
         assertEquals(18, insp.getPostEventInspection().getItems().size());
 
-        verify(inspectionRepository, times(1)).save(any(SeminarEventInspection.class));
+        verify(inspectionRepository, atLeastOnce()).save(any(SeminarEventInspection.class));
     }
 
     @Test
@@ -277,7 +277,7 @@ public class SeminarInspectionServiceTest {
         assertEquals(2, result.getPreEventInspection().getItems().size());
         assertEquals("TECH-001", result.getPreEventInspection().getInspectedByUserId());
 
-        verify(inspectionRepository, times(1)).save(any(SeminarEventInspection.class));
+        verify(inspectionRepository, atLeastOnce()).save(any(SeminarEventInspection.class));
     }
 
     @Test

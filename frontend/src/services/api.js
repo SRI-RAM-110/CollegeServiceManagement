@@ -152,9 +152,10 @@ export const seminarInspectionApi = {
   getInspections: (params = {}) => api.get('/seminar/inspections', { params }),
   getInspectionById: (id) => api.get(`/seminar/inspections/${id}`),
   getInspectionByBooking: (bookingId, date) => api.get(`/seminar/inspections/by-booking/${bookingId}`, { params: date ? { date } : {} }),
+  getInspectionsByBooking: (bookingId) => api.get(`/seminar/inspections/by-booking/${bookingId}/all`),
   submitPreEvent: (id, data) => api.put(`/seminar/inspections/${id}/pre-event`, data),
   submitPostEvent: (id, data) => api.put(`/seminar/inspections/${id}/post-event`, data),
-  downloadPdf: (id) => api.get(`/seminar/inspections/${id}/pdf`, { responseType: 'blob' }),
+  downloadPdf: (id, stage) => api.get(`/seminar/inspections/${id}/pdf`, { params: stage ? { stage } : {}, responseType: 'blob' }),
   retryDistribution: (id) => api.post(`/seminar/inspections/${id}/retry-distribution`),
 };
 

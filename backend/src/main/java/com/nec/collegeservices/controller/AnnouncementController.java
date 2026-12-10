@@ -2,8 +2,11 @@ package com.nec.collegeservices.controller;
 
 import com.nec.collegeservices.dto.ApiResponse;
 import com.nec.collegeservices.model.Announcement;
+import com.nec.collegeservices.model.User;
 import com.nec.collegeservices.repository.AnnouncementRepository;
+import com.nec.collegeservices.service.AuthService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -19,6 +22,12 @@ public class AnnouncementController {
 
     @Autowired
     private com.nec.collegeservices.service.NotificationService notificationService;
+
+    @Autowired(required = false)
+    private AuthService authService;
+
+    @Value("${app.announcements.email-broadcast.enabled:false}")
+    private boolean emailBroadcastEnabled = false;
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<Announcement>>> getAllAnnouncements() {
@@ -42,6 +51,12 @@ public class AnnouncementController {
             String titlePrefix = isDeptSpecific ? "[" + targetDept + "] " : "";
             String notifTitle = titlePrefix + (saved.getType() != null && saved.getType().equalsIgnoreCase("EVENT") ? "New Campus Event: " : "Campus Notice: ") + saved.getTitle();
 
+            boolean shouldSendEmail = false;
+            if (emailBroadcastEnabled && authService != null) {
+                User caller = authService.getCurrentUser();
+                shouldSendEmail = caller != null && (caller.hasRole("AO_ADMIN") || caller.hasRole("CREATOR"));
+            }
+
             notificationService.sendNotification(
                     "ALL",
                     targetDept,
@@ -50,7 +65,8 @@ public class AnnouncementController {
                     saved.getContent(),
                     "System",
                     "INFO",
-                    saved.getId()
+                    saved.getId(),
+                    shouldSendEmail
             );
         } catch (Exception e) {
             // Notification dispatch failure should not break announcement creation

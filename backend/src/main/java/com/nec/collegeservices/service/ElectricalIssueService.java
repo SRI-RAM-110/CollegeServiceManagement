@@ -233,8 +233,29 @@ public class ElectricalIssueService {
                 list = repository.findAllByOrderByCreatedAtDesc();
             }
         } else {
-            // Electrician strictly restricted to own assigned requests
-            list = repository.findByAssignedElectricianIdOrderByCreatedAtDesc(currentUser.getUserId());
+            // Electrician sees own assigned requests + unassigned campus requests waiting to be claimed
+            List<ElectricalIssueRequest> assigned = new ArrayList<>(
+                    repository.findByAssignedElectricianIdOrderByCreatedAtDesc(currentUser.getUserId())
+            );
+            List<ElectricalIssueRequest> unassigned = repository.findByStatusOrderByCreatedAtDesc(
+                    ElectricalIssueRequest.Status.UNASSIGNED.name()
+            );
+            if (unassigned != null && !unassigned.isEmpty()) {
+                Set<String> seenIds = assigned.stream()
+                        .map(ElectricalIssueRequest::getRequestId)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toSet());
+                for (ElectricalIssueRequest u : unassigned) {
+                    if (u.getAssignedElectricianId() == null && u.getRequestId() != null && seenIds.add(u.getRequestId())) {
+                        assigned.add(u);
+                    }
+                }
+                assigned.sort(Comparator.comparing(
+                        ElectricalIssueRequest::getCreatedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())
+                ));
+            }
+            list = assigned;
             if (statusFilter != null && !statusFilter.isBlank() && !"ALL".equalsIgnoreCase(statusFilter.trim())) {
                 String target = statusFilter.trim().toUpperCase();
                 list = list.stream().filter(r -> target.equalsIgnoreCase(r.getStatus())).collect(Collectors.toList());
@@ -306,12 +327,24 @@ public class ElectricalIssueService {
             currentUser = authService.getCurrentUser();
         }
         ElectricalIssueRequest req = findByIdOrRequestId(idOrRequestId);
-        validateElectricianOrAdmin(req, currentUser);
+        boolean isUnassignedClaim = ElectricalIssueRequest.Status.UNASSIGNED.name().equalsIgnoreCase(req.getStatus())
+                && req.getAssignedElectricianId() == null
+                && currentUser.hasRole("ELECTRICIAN");
+        if (!isUnassignedClaim) {
+            validateElectricianOrAdmin(req, currentUser);
+        }
 
         String currentStatus = req.getStatus();
         if (!ElectricalIssueRequest.Status.ASSIGNED.name().equalsIgnoreCase(currentStatus) &&
-            !ElectricalIssueRequest.Status.REOPENED.name().equalsIgnoreCase(currentStatus)) {
-            throw new BadRequestException("Cannot accept request in status '" + currentStatus + "'. Request must be in ASSIGNED or REOPENED status.");
+            !ElectricalIssueRequest.Status.REOPENED.name().equalsIgnoreCase(currentStatus) &&
+            !isUnassignedClaim) {
+            throw new BadRequestException("Cannot accept request in status '" + currentStatus + "'. Request must be in ASSIGNED, UNASSIGNED, or REOPENED status.");
+        }
+
+        if (isUnassignedClaim) {
+            req.setAssignedElectricianId(currentUser.getUserId());
+            req.setAssignedElectricianName(currentUser.getName());
+            req.setAssignedElectricianPhone(currentUser.getPhone());
         }
 
         LocalDateTime now = LocalDateTime.now();

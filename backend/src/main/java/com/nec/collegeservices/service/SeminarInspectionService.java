@@ -285,8 +285,16 @@ public class SeminarInspectionService {
     }
 
     public SeminarEventInspection getInspectionByBookingAndDate(String bookingId, String date, User user) {
-        SeminarEventInspection insp = inspectionRepository.findByBookingIdAndOccurrenceDate(bookingId, date)
-                .orElseThrow(() -> new ResourceNotFoundException("No inspection record found for booking " + bookingId + " on " + date));
+        SeminarEventInspection insp;
+        if (date == null || date.isBlank()) {
+            insp = inspectionRepository.findByBookingId(bookingId).stream()
+                    .sorted(Comparator.comparing(SeminarEventInspection::getOccurrenceDate, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .findFirst()
+                    .orElseThrow(() -> new ResourceNotFoundException("No inspection record found for booking " + bookingId));
+        } else {
+            insp = inspectionRepository.findByBookingIdAndOccurrenceDate(bookingId, date)
+                    .orElseThrow(() -> new ResourceNotFoundException("No inspection record found for booking " + bookingId + " on " + date));
+        }
 
         if (!isUserAuthorizedToView(user, insp)) {
             throw new AccessDeniedException("You are not authorized to view this event inspection.");
@@ -294,8 +302,15 @@ public class SeminarInspectionService {
         return insp;
     }
 
+    public List<SeminarEventInspection> getInspectionsByBooking(String bookingId, User user) {
+        return inspectionRepository.findByBookingId(bookingId).stream()
+                .filter(i -> isUserAuthorizedToView(user, i))
+                .sorted(Comparator.comparing(SeminarEventInspection::getOccurrenceDate, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+    }
+
     private boolean isUserAuthorizedToView(User user, SeminarEventInspection insp) {
-        if (user == null) return false;
+        if (user == null || insp == null) return false;
         if (user.hasRole("AO_ADMIN") || user.hasRole("SEMINAR_ADMIN") || user.hasRole("CREATOR")) {
             return true;
         }
@@ -317,12 +332,30 @@ public class SeminarInspectionService {
                 return true;
             }
         }
-        // Department Requester
-        if (insp.getRequesterUserId() != null && insp.getRequesterUserId().equalsIgnoreCase(user.getUserId())) {
+        // Original Booking Requester (strictly requester-scoped, never whole-department)
+        if (isOriginalRequester(user, insp)) {
             return true;
         }
-        if (user.getDepartment() != null && user.getDepartment().equalsIgnoreCase(insp.getDepartment())) {
+        return false;
+    }
+
+    private boolean isOriginalRequester(User user, SeminarEventInspection insp) {
+        if (user == null || insp == null) return false;
+        if (insp.getRequesterUserId() != null && !insp.getRequesterUserId().isBlank()) {
+            return insp.getRequesterUserId().equalsIgnoreCase(user.getUserId());
+        }
+        if (UnifiedRequestService.isRequestedByUser(insp.getRequestedBy(), user)) {
             return true;
+        }
+        if (insp.getBookingId() != null && !insp.getBookingId().isBlank()) {
+            Optional<SeminarBooking> bookingOpt = bookingRepository.findByBookingId(insp.getBookingId());
+            if (bookingOpt.isPresent()) {
+                SeminarBooking b = bookingOpt.get();
+                if (b.getRequesterUserId() != null && b.getRequesterUserId().equalsIgnoreCase(user.getUserId())) {
+                    return true;
+                }
+                return UnifiedRequestService.isRequestedByUser(b.getRequestedBy(), user);
+            }
         }
         return false;
     }
@@ -408,7 +441,12 @@ public class SeminarInspectionService {
         }
 
         insp.setUpdatedAt(LocalDateTime.now(clock));
-        return inspectionRepository.save(insp);
+        SeminarEventInspection saved = inspectionRepository.save(insp);
+
+        // Automatically generate and distribute PRE-EVENT inspection report to requester
+        distributePreEventInspectionReport(saved);
+
+        return saved;
     }
 
     // =========================================================================
@@ -518,13 +556,134 @@ public class SeminarInspectionService {
     // =========================================================================
 
     public byte[] generateInspectionReportPdf(String id, User user) {
+        return generateInspectionReportPdf(id, user, null);
+    }
+
+    public byte[] generateInspectionReportPdf(String id, User user, String stage) {
         SeminarEventInspection insp = getInspectionById(id, user);
+
+        if ("CANCELLED".equalsIgnoreCase(insp.getOverallStatus())) {
+            throw new BadRequestException("Inspection report is not available for a cancelled booking.");
+        }
+
+        String normalizedStage = (stage == null || stage.isBlank()) ? "ALL" : stage.trim().toUpperCase();
+        if ("PRE_EVENT".equals(normalizedStage)) {
+            if (!"COMPLETED".equalsIgnoreCase(insp.getPreEventStatus())) {
+                throw new BadRequestException("Pre-event inspection has not been completed yet.");
+            }
+            return pdfGenerationService.generateInspectionReportPdf(insp, "PRE_EVENT");
+        }
+        if ("POST_EVENT".equals(normalizedStage)) {
+            if (!"COMPLETED".equalsIgnoreCase(insp.getPostEventStatus())) {
+                throw new BadRequestException("Post-event inspection has not been completed yet.");
+            }
+            return pdfGenerationService.generateInspectionReportPdf(insp, "POST_EVENT");
+        }
 
         if (!"COMPLETED".equalsIgnoreCase(insp.getPreEventStatus()) || !"COMPLETED".equalsIgnoreCase(insp.getPostEventStatus())) {
             throw new BadRequestException("Event Inspection Report can only be generated after BOTH pre-event and post-event inspections are completed.");
         }
 
         return pdfGenerationService.generateInspectionReportPdf(insp);
+    }
+
+    public void distributePreEventInspectionReport(SeminarEventInspection inspection) {
+        if (inspection == null || !"COMPLETED".equalsIgnoreCase(inspection.getPreEventStatus())
+                || "CANCELLED".equalsIgnoreCase(inspection.getOverallStatus())) {
+            return;
+        }
+
+        // Duplicate prevention: If pre-event report was already distributed, do not send duplicates
+        if (inspection.getReportMetadata() != null && inspection.getReportMetadata().isPreEventReportDistributed()) {
+            log.info("Pre-event report distribution already completed for inspection {}", inspection.getId());
+            return;
+        }
+
+        try {
+            byte[] pdfBytes = pdfGenerationService.generateInspectionReportPdf(inspection, "PRE_EVENT");
+
+            SeminarEventInspection.ReportMetadata meta = inspection.getReportMetadata() != null
+                    ? inspection.getReportMetadata()
+                    : new SeminarEventInspection.ReportMetadata();
+
+            meta.setPreEventReportGenerated(true);
+            meta.setPreEventReportGeneratedAt(LocalDateTime.now(clock));
+
+            String requesterUserId = resolveRequesterUserId(inspection);
+            String eventName = inspection.getEventTitle() != null ? inspection.getEventTitle() : "Seminar Event";
+            String occInfo = inspection.getOccurrenceDate() + " (" + inspection.getSlot() + ")";
+            String title = "PRE-EVENT Inspection Report Ready: " + inspection.getHallName();
+            String msg = "The PRE-EVENT inspection for '" + eventName + "' at " + inspection.getHallName()
+                    + " on " + occInfo + " has been completed. View and download the Pre-Event report from your booking details (/my-requests, Booking "
+                    + inspection.getBookingId() + ").";
+
+            List<String> targetEmails = new ArrayList<>();
+            if (requesterUserId != null) {
+                notificationService.sendNotification(
+                        "DEPARTMENT_USER",
+                        inspection.getDepartment(),
+                        requesterUserId,
+                        title,
+                        msg,
+                        "Seminar Hall",
+                        "SUCCESS",
+                        inspection.getBookingId()
+                );
+                userRepository.findByUserId(requesterUserId).ifPresent(u -> {
+                    if (u.getEmail() != null && !u.getEmail().isBlank()) {
+                        targetEmails.add(u.getEmail().trim());
+                    }
+                });
+            }
+
+            String pdfFilename = "NEC_PreEvent_Inspection_Report_" + inspection.getBookingId() + "_" + inspection.getOccurrenceDate() + ".pdf";
+            String emailHtml = buildStageReportEmailHtml(inspection, "PRE-EVENT");
+            String emailText = buildStageReportEmailPlainText(inspection, "PRE-EVENT");
+
+            boolean anySent = false;
+            for (String email : targetEmails) {
+                boolean sent = emailService.sendEmailWithAttachment(
+                        email,
+                        Collections.emptyList(),
+                        "[NEC Inspection] PRE-EVENT Inspection Report — " + inspection.getHallName() + " (" + inspection.getBookingId() + ")",
+                        emailHtml,
+                        emailText,
+                        pdfFilename,
+                        pdfBytes,
+                        inspection.getBookingId()
+                );
+                if (sent) anySent = true;
+            }
+
+            meta.setPreEventReportDistributed(true);
+            meta.setPreEventDistributionStatus(anySent || targetEmails.isEmpty() ? "SENT" : "PARTIAL");
+            meta.setPreEventDistributedAt(LocalDateTime.now(clock));
+            meta.setPreEventDistributionError(null);
+
+            inspection.setReportMetadata(meta);
+            inspectionRepository.save(inspection);
+        } catch (Exception e) {
+            log.error("Failed to distribute pre-event inspection report for {}: {}", inspection.getId(), e.getMessage());
+            SeminarEventInspection.ReportMetadata meta = inspection.getReportMetadata() != null
+                    ? inspection.getReportMetadata()
+                    : new SeminarEventInspection.ReportMetadata();
+            meta.setPreEventDistributionStatus("FAILED");
+            meta.setPreEventDistributionError(e.getMessage());
+            inspection.setReportMetadata(meta);
+            inspectionRepository.save(inspection);
+        }
+    }
+
+    private String resolveRequesterUserId(SeminarEventInspection inspection) {
+        if (inspection.getRequesterUserId() != null && !inspection.getRequesterUserId().isBlank()) {
+            return inspection.getRequesterUserId();
+        }
+        if (inspection.getBookingId() != null && !inspection.getBookingId().isBlank()) {
+            return bookingRepository.findByBookingId(inspection.getBookingId())
+                    .map(SeminarBooking::getRequesterUserId)
+                    .orElse(null);
+        }
+        return null;
     }
 
     public void distributeInspectionReport(SeminarEventInspection inspection) {
@@ -550,9 +709,10 @@ public class SeminarInspectionService {
 
             String eventName = inspection.getEventTitle() != null ? inspection.getEventTitle() : "Seminar Event";
             String occInfo = inspection.getOccurrenceDate() + " (" + inspection.getSlot() + ")";
-            String title = "Seminar Event Inspection Report: " + inspection.getHallName();
-            String msg = "The official pre-event and post-event inspection report for '" + eventName + "' at "
-                    + inspection.getHallName() + " on " + occInfo + " has been completed and is now available for download.";
+            String title = "POST-EVENT Inspection Report Ready: " + inspection.getHallName();
+            String msg = "The POST-EVENT inspection report for '" + eventName + "' at "
+                    + inspection.getHallName() + " on " + occInfo + " has been completed. View and download it from your booking details (/my-requests, Booking "
+                    + inspection.getBookingId() + ").";
 
             List<String> targetEmails = new ArrayList<>();
             List<String> targetUserIds = new ArrayList<>();
@@ -594,19 +754,20 @@ public class SeminarInspectionService {
             }
 
             // 3. Department User / Requester
-            if (inspection.getRequesterUserId() != null) {
-                targetUserIds.add(inspection.getRequesterUserId());
+            String requesterId = resolveRequesterUserId(inspection);
+            if (requesterId != null) {
+                targetUserIds.add(requesterId);
                 notificationService.sendNotification(
                         "DEPARTMENT_USER",
                         inspection.getDepartment(),
-                        inspection.getRequesterUserId(),
+                        requesterId,
                         title,
                         msg,
                         "Seminar Hall",
                         "SUCCESS",
                         inspection.getBookingId()
                 );
-                userRepository.findByUserId(inspection.getRequesterUserId()).ifPresent(u -> {
+                userRepository.findByUserId(requesterId).ifPresent(u -> {
                     if (u.getEmail() != null && !u.getEmail().isBlank()) targetEmails.add(u.getEmail().trim());
                 });
             }
@@ -621,7 +782,7 @@ public class SeminarInspectionService {
                 boolean sent = emailService.sendEmailWithAttachment(
                         email,
                         Collections.emptyList(),
-                        "[NEC Inspection] Event Inspection Report — " + inspection.getHallName() + " (" + inspection.getBookingId() + ")",
+                        "[NEC Inspection] POST-EVENT Inspection Report — " + inspection.getHallName() + " (" + inspection.getBookingId() + ")",
                         emailHtml,
                         emailText,
                         pdfFilename,
@@ -713,6 +874,37 @@ public class SeminarInspectionService {
                 .filter(u -> u.getAssignedHallIds() != null && u.getAssignedHallIds().contains(hallId))
                 .findFirst()
                 .orElse(null);
+    }
+
+    private String buildStageReportEmailHtml(SeminarEventInspection inspection, String stageLabel) {
+        String occIndex = inspection.getOccurrenceIndex() != null ? " (Session #" + inspection.getOccurrenceIndex() + ")" : "";
+        return "<html><body style='font-family: Arial, sans-serif; color: #1e293b; background: #f8fafc; padding: 20px;'>"
+                + "<div style='max-width: 600px; margin: auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 24px;'>"
+                + "<h2 style='color: #0f1e3c; margin-top: 0;'>NARASARAOPETA ENGINEERING COLLEGE</h2>"
+                + "<h4 style='color: #0e7490; margin-top: -8px;'>" + stageLabel + " Seminar Inspection Report</h4>"
+                + "<p>Dear Requester,</p>"
+                + "<p>The <strong>" + stageLabel + "</strong> inspection has been completed and verified for your seminar booking:</p>"
+                + "<table style='width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px;'>"
+                + "<tr><td style='padding: 6px; border: 1px solid #cbd5e1; background: #f1f5f9; font-weight: bold;'>Booking ID</td><td style='padding: 6px; border: 1px solid #cbd5e1;'>" + inspection.getBookingId() + occIndex + "</td></tr>"
+                + "<tr><td style='padding: 6px; border: 1px solid #cbd5e1; background: #f1f5f9; font-weight: bold;'>Event Title</td><td style='padding: 6px; border: 1px solid #cbd5e1;'>" + inspection.getEventTitle() + "</td></tr>"
+                + "<tr><td style='padding: 6px; border: 1px solid #cbd5e1; background: #f1f5f9; font-weight: bold;'>Venue</td><td style='padding: 6px; border: 1px solid #cbd5e1;'>" + inspection.getHallName() + " (" + inspection.getHallLocation() + ")</td></tr>"
+                + "<tr><td style='padding: 6px; border: 1px solid #cbd5e1; background: #f1f5f9; font-weight: bold;'>Date & Session</td><td style='padding: 6px; border: 1px solid #cbd5e1;'>" + inspection.getOccurrenceDate() + " • " + inspection.getSlot() + "</td></tr>"
+                + "<tr><td style='padding: 6px; border: 1px solid #cbd5e1; background: #f1f5f9; font-weight: bold;'>Technician</td><td style='padding: 6px; border: 1px solid #cbd5e1;'>" + (inspection.getTechnicianName() != null ? inspection.getTechnicianName() : "Assigned Technician") + "</td></tr>"
+                + "</table>"
+                + "<p>The " + stageLabel + " inspection PDF report is attached. You can also view and download it anytime from <strong>My Requests</strong> in the NEC Service Management Portal (<code>/my-requests</code>, Booking ID: <strong>" + inspection.getBookingId() + "</strong>).</p>"
+                + "<p style='margin-top: 24px; font-size: 12px; color: #64748b;'>College Department Services Management System • Narasaraopeta Engineering College</p>"
+                + "</div></body></html>";
+    }
+
+    private String buildStageReportEmailPlainText(SeminarEventInspection inspection, String stageLabel) {
+        return "NARASARAOPETA ENGINEERING COLLEGE (AUTONOMOUS)\n"
+                + stageLabel + " Seminar Inspection Report\n\n"
+                + "The " + stageLabel + " inspection has been completed.\n"
+                + "Booking ID: " + inspection.getBookingId() + "\n"
+                + "Event: " + inspection.getEventTitle() + "\n"
+                + "Venue: " + inspection.getHallName() + "\n"
+                + "Date: " + inspection.getOccurrenceDate() + " (" + inspection.getSlot() + ")\n\n"
+                + "The PDF report is attached and available in My Requests (/my-requests) on the portal.";
     }
 
     private String buildReportEmailHtml(SeminarEventInspection inspection) {

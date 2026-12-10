@@ -71,6 +71,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
       const operatorLinks = [];
       if (hasElec) {
         operatorLinks.push({ name: 'Electrical Issues', path: '/operator/electrician', icon: Zap });
+        operatorLinks.push({ name: 'Seminar Events', path: '/operator/generator', icon: CalendarDays });
       }
       if (hasGenOp) {
         operatorLinks.push({ name: 'Generator Schedule', path: '/operator/generator', icon: Zap });

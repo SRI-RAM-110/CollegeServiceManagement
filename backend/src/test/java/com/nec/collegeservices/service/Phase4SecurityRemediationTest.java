@@ -193,8 +193,13 @@ class Phase4SecurityRemediationTest {
         when(authService.getCurrentUser()).thenReturn(mealsAdmin);
         assertEquals(HttpStatus.FORBIDDEN, notificationController.sendTestEmail("test@nrtec.in").getStatusCode());
 
-        // Authorized: AO_ADMIN -> 200 OK
+        // Authorized: AO_ADMIN with feature flag disabled -> 403 Forbidden
         when(authService.getCurrentUser()).thenReturn(aoAdmin);
+        assertEquals(HttpStatus.FORBIDDEN, notificationController.sendTestEmail("test@nrtec.in").getStatusCode());
+
+        // Authorized: AO_ADMIN with feature flag enabled + allowlisted recipient -> 200 OK
+        ReflectionTestUtils.setField(notificationController, "testEmailEnabled", true);
+        ReflectionTestUtils.setField(notificationController, "allowedTestRecipients", "test@nrtec.in");
         when(emailService.sendTestEmail("ao_admin_1", "test@nrtec.in")).thenReturn(Map.of("status", "SENT"));
         ResponseEntity<ApiResponse<Map<String, Object>>> respOk = notificationController.sendTestEmail("test@nrtec.in");
         assertEquals(HttpStatus.OK, respOk.getStatusCode());
@@ -473,17 +478,23 @@ class Phase4SecurityRemediationTest {
     }
 
     // =========================================================================
-    // 7. SELF-APPROVAL PREVENTION (ALL USERS INCLUDING ADMINS)
+    // 7. SELF-APPROVAL AUTHORIZATION FOR ASSIGNED SEMINAR COORDINATOR
     // =========================================================================
     @Test
-    @DisplayName("7. Self-approval blocked for SeminarCoordinator even on assigned hall")
-    void testSeminarCoordinatorCannotSelfApprove() {
+    @DisplayName("7. Assigned SeminarCoordinator can self-approve on their assigned hall")
+    void testSeminarCoordinatorCanSelfApproveOnAssignedHall() {
         SeminarBooking ownBooking = SeminarBooking.builder()
                 .id("SEM-SELF").bookingId("CSE-SEM-SELF").hallId("SH-1")
                 .requesterUserId("coord_sh1").requestedBy("SH-1 Coordinator")
                 .status("PENDING").date("2026-12-10").slot("FORENOON").build();
 
         when(seminarBookingRepository.findById("SEM-SELF")).thenReturn(Optional.of(ownBooking));
-        assertThrows(BadRequestException.class, () -> seminarService.approveBooking("SEM-SELF", coordinatorSh1));
+        when(seminarBookingRepository.findActiveBookingsForHallAndDate(anyString(), anyString()))
+                .thenReturn(Collections.emptyList());
+        when(seminarBookingRepository.save(any(SeminarBooking.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SeminarBooking approved = seminarService.approveBooking("SEM-SELF", coordinatorSh1);
+        assertEquals("APPROVED", approved.getStatus());
+        assertEquals("SH-1 Coordinator", approved.getApprovedBy());
     }
 }

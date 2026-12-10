@@ -140,6 +140,13 @@ public class SeminarEventInspection {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class ReportMetadata {
+        private boolean preEventReportGenerated;
+        private LocalDateTime preEventReportGeneratedAt;
+        private boolean preEventReportDistributed;
+        private String preEventDistributionStatus; // PENDING, SENT, PARTIAL, FAILED
+        private String preEventDistributionError;
+        private LocalDateTime preEventDistributedAt;
+
         private boolean reportGenerated;
         private LocalDateTime reportGeneratedAt;
         private boolean reportDistributed;

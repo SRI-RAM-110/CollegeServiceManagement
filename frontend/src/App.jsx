@@ -341,7 +341,7 @@ export default function App() {
               <Route
                 path="/operator/generator"
                 element={
-                  <ProtectedRoute allowedRoles={['CREATOR', 'AO_ADMIN', 'SEMINAR_ADMIN', 'GENERATOR_OPERATOR']}>
+                  <ProtectedRoute allowedRoles={['CREATOR', 'AO_ADMIN', 'SEMINAR_ADMIN', 'GENERATOR_OPERATOR', 'ELECTRICIAN']}>
                     <GeneratorOperatorDashboard />
                   </ProtectedRoute>
                 }
@@ -349,7 +349,7 @@ export default function App() {
               <Route
                 path="/operator/generator/*"
                 element={
-                  <ProtectedRoute allowedRoles={['CREATOR', 'AO_ADMIN', 'SEMINAR_ADMIN', 'GENERATOR_OPERATOR']}>
+                  <ProtectedRoute allowedRoles={['CREATOR', 'AO_ADMIN', 'SEMINAR_ADMIN', 'GENERATOR_OPERATOR', 'ELECTRICIAN']}>
                     <GeneratorOperatorDashboard />
                   </ProtectedRoute>
                 }

@@ -91,7 +91,8 @@ export default function SeminarInspectionModal({
   const [damageIdentified, setDamageIdentified] = useState(false);
   const [damageDescription, setDamageDescription] = useState('');
 
-  const isViewMode = mode === 'VIEW';
+  const isViewMode = mode === 'VIEW' || mode === 'VIEW_PRE' || mode === 'VIEW_POST';
+  const viewStage = mode === 'VIEW_PRE' ? 'PRE_EVENT' : mode === 'VIEW_POST' ? 'POST_EVENT' : null;
   const isPostEvent = mode === 'POST_EVENT';
 
   // Initialize checklist items when modal opens
@@ -99,14 +100,19 @@ export default function SeminarInspectionModal({
     if (!isOpen || !inspection) return;
 
     let sourceItems = [];
-    if (mode === 'PRE_EVENT') {
+    if (mode === 'PRE_EVENT' || mode === 'VIEW_PRE') {
       sourceItems = inspection.preEventInspection?.items || [];
-      setGeneralNotes(inspection.preEventInspection?.generalNotes || '');
+      setGeneralNotes(inspection.preEventInspection?.overallNotes || inspection.preEventInspection?.generalNotes || '');
       setPhotoUrls(inspection.preEventInspection?.photoUrls || []);
       setMaintenanceRequestId(inspection.preEventInspection?.maintenanceRequestId || '');
-    } else if (mode === 'POST_EVENT') {
+    } else if (mode === 'POST_EVENT' || mode === 'VIEW_POST') {
       sourceItems = inspection.postEventInspection?.items || [];
-      setGeneralNotes(inspection.postEventInspection?.generalNotes || '');
+      setGeneralNotes(
+        inspection.postEventInspection?.overallNotes ||
+        inspection.postEventInspection?.generalNotes ||
+        inspection.finalSummary?.technicianFinalRemarks ||
+        ''
+      );
       setPhotoUrls(inspection.postEventInspection?.photoUrls || []);
       setMaintenanceRequestId(inspection.postEventInspection?.maintenanceRequestId || '');
       setEventConducted(inspection.finalSummary?.eventConducted ?? true);
@@ -115,7 +121,14 @@ export default function SeminarInspectionModal({
     } else {
       // VIEW mode: combine or display both
       sourceItems = inspection.preEventInspection?.items || [];
-      setGeneralNotes(inspection.finalSummary?.handoverNotes || inspection.postEventInspection?.generalNotes || '');
+      setGeneralNotes(
+        inspection.finalSummary?.technicianFinalRemarks ||
+        inspection.finalSummary?.handoverNotes ||
+        inspection.postEventInspection?.overallNotes ||
+        inspection.postEventInspection?.generalNotes ||
+        inspection.preEventInspection?.overallNotes ||
+        ''
+      );
       setPhotoUrls([
         ...(inspection.preEventInspection?.photoUrls || []),
         ...(inspection.postEventInspection?.photoUrls || []),
@@ -268,9 +281,16 @@ export default function SeminarInspectionModal({
   const handleDownloadPdf = async () => {
     try {
       setDownloadingPdf(true);
-      const res = await seminarInspectionApi.downloadPdf(inspection.id);
-      const filename = `NEC_Inspection_Report_${inspection.bookingId}_${inspection.occurrenceDate}.pdf`;
-      await downloadOrOpenPdf(new Blob([res.data], { type: 'application/pdf' }), filename);
+      const res = await seminarInspectionApi.downloadPdf(inspection.id, viewStage);
+      const rawBlob = res instanceof Blob ? res : (res?.data ?? res);
+      const prefix =
+        viewStage === 'PRE_EVENT'
+          ? 'NEC_PreEvent_Inspection_Report_'
+          : viewStage === 'POST_EVENT'
+            ? 'NEC_PostEvent_Inspection_Report_'
+            : 'NEC_Inspection_Report_';
+      const filename = `${prefix}${inspection.bookingId}_${inspection.occurrenceDate}.pdf`;
+      await downloadOrOpenPdf(new Blob([rawBlob], { type: 'application/pdf' }), filename);
       addToast('Inspection report downloaded successfully', 'success');
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Failed to download inspection PDF', 'error');
@@ -283,21 +303,36 @@ export default function SeminarInspectionModal({
   const missingCount = items.filter((i) => i.condition === 'NOT_AVAILABLE').length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in overflow-y-auto">
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden my-auto">
+    <div
+      className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in overflow-y-auto"
+      style={{ zIndex: 1100 }}
+    >
+      <div
+        className="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden my-auto"
+        style={{ maxWidth: '56rem', maxHeight: '90vh' }}
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950/60 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className={`p-2.5 rounded-xl shrink-0 ${
-              isPostEvent ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30' :
-              isViewMode ? 'bg-blue-500/10 text-blue-400 border border-blue-500/30' :
-              'bg-cyan-500/10 text-cyan-400 border border-cyan-500/30'
-            }`}>
+            <div className={`p-2.5 rounded-xl shrink-0 ${isPostEvent ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30' :
+                isViewMode ? 'bg-blue-500/10 text-blue-400 border border-blue-500/30' :
+                  'bg-cyan-500/10 text-cyan-400 border border-cyan-500/30'
+              }`}>
               {isPostEvent ? <ShieldCheck className="w-5 h-5" /> : <Wrench className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-bold text-white flex items-center gap-2 truncate">
-                <span>{isViewMode ? 'Event Inspection Audit' : isPostEvent ? 'Post-Event Hall & Equipment Inspection' : 'Pre-Event Hall & Equipment Inspection'}</span>
+                <span>
+                  {mode === 'VIEW_PRE'
+                    ? 'Pre-Event Inspection Report'
+                    : mode === 'VIEW_POST'
+                      ? 'Post-Event Inspection Report'
+                      : isViewMode
+                        ? 'Event Inspection Audit'
+                        : isPostEvent
+                          ? 'Post-Event Hall & Equipment Inspection'
+                          : 'Pre-Event Hall & Equipment Inspection'}
+                </span>
                 <span className="text-xs px-2 py-0.5 rounded font-mono font-medium bg-slate-800 text-slate-300 border border-slate-700">
                   {inspection.bookingId}
                 </span>
@@ -309,17 +344,19 @@ export default function SeminarInspectionModal({
           </div>
 
           <div className="flex items-center gap-2">
-            {inspection.overallStatus === 'COMPLETED' && (
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                disabled={downloadingPdf}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-md transition disabled:opacity-50"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>{downloadingPdf ? 'Exporting...' : 'PDF Report'}</span>
-              </button>
-            )}
+            {(inspection.overallStatus === 'COMPLETED' ||
+              (mode === 'VIEW_PRE' && inspection.preEventStatus === 'COMPLETED') ||
+              (mode === 'VIEW_POST' && inspection.postEventStatus === 'COMPLETED')) && (
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={downloadingPdf}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-md transition disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{downloadingPdf ? 'Exporting...' : 'PDF Report'}</span>
+                </button>
+              )}
             <button
               onClick={onClose}
               className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition"
@@ -333,7 +370,7 @@ export default function SeminarInspectionModal({
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
           {/* Metadata Card */}
-          <div className="p-3.5 rounded-xl bg-slate-950/40 border border-slate-800/80 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-slate-950/40 border border-slate-800/80 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
             <div>
               <span className="text-[11px] text-slate-400 block">Department</span>
               <span className="font-semibold text-slate-200 truncate block">{inspection.department || '—'}</span>
@@ -344,19 +381,56 @@ export default function SeminarInspectionModal({
             </div>
             <div>
               <span className="text-[11px] text-slate-400 block">Technician</span>
-              <span className="font-semibold text-slate-200 truncate block">{inspection.technicianName || inspection.technicianUserId || 'Assigned'}</span>
+              <span className="font-semibold text-slate-200 truncate block">
+                {(mode === 'VIEW_POST'
+                  ? inspection.postEventInspection?.inspectedByName
+                  : inspection.preEventInspection?.inspectedByName) ||
+                  inspection.technicianName ||
+                  inspection.technicianUserId ||
+                  'Assigned'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-slate-400 block">Inspection Date</span>
+              <span className="font-semibold text-slate-200 truncate block">
+                {(() => {
+                  const ts =
+                    mode === 'VIEW_POST'
+                      ? inspection.postEventInspection?.inspectedAt || inspection.finalSummary?.completedAt
+                      : inspection.preEventInspection?.inspectedAt;
+                  if (!ts) return inspection.occurrenceDate || '—';
+                  const d = new Date(ts);
+                  return Number.isNaN(d.getTime())
+                    ? String(ts)
+                    : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                })()}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-slate-400 block">Overall Result</span>
+              {(() => {
+                const hasIssues =
+                  mode === 'VIEW_POST'
+                    ? Boolean(inspection.postEventInspection?.issuesIdentified || inspection.finalSummary?.damageIdentified)
+                    : mode === 'VIEW_PRE'
+                      ? Boolean(inspection.preEventInspection?.issuesIdentified)
+                      : Boolean(inspection.preEventInspection?.issuesIdentified || inspection.postEventInspection?.issuesIdentified || inspection.finalSummary?.damageIdentified);
+                return (
+                  <span className={`font-semibold block ${hasIssues ? 'text-amber-300' : 'text-emerald-300'}`}>
+                    {hasIssues ? 'Issues / Defects Noted' : 'Satisfactory'}
+                  </span>
+                );
+              })()}
             </div>
             <div>
               <span className="text-[11px] text-slate-400 block">Pre / Post Status</span>
               <div className="flex items-center gap-1 mt-0.5">
-                <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                  inspection.preEventStatus === 'COMPLETED' ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400'
-                }`}>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${inspection.preEventStatus === 'COMPLETED' ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400'
+                  }`}>
                   Pre: {inspection.preEventStatus}
                 </span>
-                <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                  inspection.postEventStatus === 'COMPLETED' ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400'
-                }`}>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${inspection.postEventStatus === 'COMPLETED' ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400'
+                  }`}>
                   Post: {inspection.postEventStatus}
                 </span>
               </div>
@@ -416,13 +490,12 @@ export default function SeminarInspectionModal({
                     return (
                       <div
                         key={key}
-                        className={`p-3.5 rounded-xl border transition-all ${
-                          item.condition === 'NOT_WORKING'
+                        className={`p-3.5 rounded-xl border transition-all ${item.condition === 'NOT_WORKING'
                             ? 'bg-rose-950/20 border-rose-500/40'
                             : item.condition === 'NOT_AVAILABLE'
-                            ? 'bg-amber-950/20 border-amber-500/40'
-                            : 'bg-slate-950/40 border-slate-800 hover:border-slate-700'
-                        }`}
+                              ? 'bg-amber-950/20 border-amber-500/40'
+                              : 'bg-slate-950/40 border-slate-800 hover:border-slate-700'
+                          }`}
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="min-w-0 flex-1">
@@ -449,17 +522,16 @@ export default function SeminarInspectionModal({
                                   type="button"
                                   disabled={isViewMode}
                                   onClick={() => handleConditionChange(key, opt.value)}
-                                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
-                                    isSelected
+                                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${isSelected
                                       ? opt.value === 'WORKING'
                                         ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
                                         : opt.value === 'NOT_WORKING'
-                                        ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20'
-                                        : opt.value === 'NOT_AVAILABLE'
-                                        ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
-                                        : 'bg-slate-700 text-white'
+                                          ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20'
+                                          : opt.value === 'NOT_AVAILABLE'
+                                            ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
+                                            : 'bg-slate-700 text-white'
                                       : 'bg-slate-800/80 text-slate-400 hover:text-slate-200 hover:bg-slate-700/60 border border-slate-700/50'
-                                  }`}
+                                    }`}
                                 >
                                   <opt.icon className="w-3.5 h-3.5" />
                                   <span>{opt.short}</span>
@@ -505,7 +577,7 @@ export default function SeminarInspectionModal({
           </div>
 
           {/* Post-Event Summary Toggles */}
-          {isPostEvent && !isViewMode && (
+          {(isPostEvent || mode === 'VIEW_POST') && (
             <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-4">
               <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4" />
@@ -520,10 +592,10 @@ export default function SeminarInspectionModal({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setEventConducted(!eventConducted)}
-                    className={`px-3 py-1 rounded-lg font-bold text-xs ${
-                      eventConducted ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
-                    }`}
+                    disabled={isViewMode}
+                    onClick={() => !isViewMode && setEventConducted(!eventConducted)}
+                    className={`px-3 py-1 rounded-lg font-bold text-xs ${eventConducted ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+                      }`}
                   >
                     {eventConducted ? 'Yes, Conducted' : 'No / Cancelled'}
                   </button>
@@ -536,10 +608,10 @@ export default function SeminarInspectionModal({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setDamageIdentified(!damageIdentified)}
-                    className={`px-3 py-1 rounded-lg font-bold text-xs ${
-                      damageIdentified ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-300'
-                    }`}
+                    disabled={isViewMode}
+                    onClick={() => !isViewMode && setDamageIdentified(!damageIdentified)}
+                    className={`px-3 py-1 rounded-lg font-bold text-xs ${damageIdentified ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-300'
+                      }`}
                   >
                     {damageIdentified ? 'Damage Detected' : 'No Damage'}
                   </button>
@@ -549,14 +621,15 @@ export default function SeminarInspectionModal({
               {damageIdentified && (
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-rose-300">
-                    Damage Description & Responsible Department <span className="text-red-400">*</span>
+                    Damage Description & Responsible Department {!isViewMode && <span className="text-red-400">*</span>}
                   </label>
                   <textarea
                     rows={2}
+                    disabled={isViewMode}
                     value={damageDescription}
                     onChange={(e) => setDamageDescription(e.target.value)}
                     placeholder="Specify damages to furniture, walls, wiring, or AV equipment..."
-                    className="w-full px-3 py-2 bg-slate-900 border border-rose-500/60 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none"
+                    className="w-full px-3 py-2 bg-slate-900 border border-rose-500/60 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none disabled:opacity-75"
                   />
                 </div>
               )}
@@ -593,6 +666,21 @@ export default function SeminarInspectionModal({
           </div>
 
           <div className="flex items-center gap-2">
+            {isViewMode && (
+              (mode === 'VIEW_PRE' && inspection.preEventStatus === 'COMPLETED') ||
+              (mode === 'VIEW_POST' && inspection.postEventStatus === 'COMPLETED') ||
+              (mode === 'VIEW' && inspection.overallStatus === 'COMPLETED')
+            ) && (
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={downloadingPdf}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold transition disabled:opacity-50"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{downloadingPdf ? 'Downloading...' : 'Download PDF'}</span>
+                </button>
+              )}
             <button
               type="button"
               onClick={onClose}
@@ -607,11 +695,10 @@ export default function SeminarInspectionModal({
                 type="button"
                 onClick={handleSubmit}
                 disabled={submitting || (isPostEvent && !timeCheck.allowed)}
-                className={`flex items-center gap-1.5 px-5 py-2 text-white rounded-xl text-xs font-bold shadow-lg transition active:scale-95 disabled:opacity-50 ${
-                  isPostEvent
+                className={`flex items-center gap-1.5 px-5 py-2 text-white rounded-xl text-xs font-bold shadow-lg transition active:scale-95 disabled:opacity-50 ${isPostEvent
                     ? 'bg-gradient-to-r from-amber-600 to-emerald-600 hover:from-amber-500 hover:to-emerald-500 shadow-amber-600/20'
                     : 'bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 shadow-cyan-600/20'
-                }`}
+                  }`}
               >
                 {submitting ? (
                   <span>Submitting...</span>

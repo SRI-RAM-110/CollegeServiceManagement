@@ -50,6 +50,14 @@ public class SeminarInspectionController {
         return ResponseEntity.ok(ApiResponse.ok("Event inspection retrieved", inspection));
     }
 
+    @GetMapping("/by-booking/{bookingId}/all")
+    public ResponseEntity<ApiResponse<List<SeminarEventInspection>>> getInspectionsByBooking(
+            @PathVariable String bookingId) {
+        User user = authService.getCurrentUser();
+        List<SeminarEventInspection> inspections = inspectionService.getInspectionsByBooking(bookingId, user);
+        return ResponseEntity.ok(ApiResponse.ok("Event inspections retrieved", inspections));
+    }
+
     @PutMapping("/{id}/pre-event")
     public ResponseEntity<ApiResponse<SeminarEventInspection>> submitPreEventInspection(
             @PathVariable String id,
@@ -69,12 +77,20 @@ public class SeminarInspectionController {
     }
 
     @GetMapping(value = "/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
-    public ResponseEntity<byte[]> downloadInspectionReportPdf(@PathVariable String id) {
+    public ResponseEntity<byte[]> downloadInspectionReportPdf(
+            @PathVariable String id,
+            @RequestParam(required = false) String stage) {
         User user = authService.getCurrentUser();
         SeminarEventInspection inspection = inspectionService.getInspectionById(id, user);
-        byte[] pdfBytes = inspectionService.generateInspectionReportPdf(id, user);
+        byte[] pdfBytes = inspectionService.generateInspectionReportPdf(id, user, stage);
 
-        String filename = "NEC_Inspection_Report_" + inspection.getBookingId() + "_" + inspection.getOccurrenceDate() + ".pdf";
+        String normalizedStage = (stage == null || stage.isBlank()) ? "ALL" : stage.trim().toUpperCase();
+        String prefix = "PRE_EVENT".equals(normalizedStage)
+                ? "NEC_PreEvent_Inspection_Report_"
+                : ("POST_EVENT".equals(normalizedStage)
+                    ? "NEC_PostEvent_Inspection_Report_"
+                    : "NEC_Inspection_Report_");
+        String filename = prefix + inspection.getBookingId() + "_" + inspection.getOccurrenceDate() + ".pdf";
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")

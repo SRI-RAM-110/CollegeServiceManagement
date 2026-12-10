@@ -95,8 +95,9 @@ export default function SeminarInspectionReportsSection({ halls = [], isCoordina
     try {
       setDownloadingId(insp.id);
       const res = await seminarInspectionApi.downloadPdf(insp.id);
+      const rawBlob = res instanceof Blob ? res : (res?.data ?? res);
       const filename = `NEC_Inspection_Report_${insp.bookingId}_${insp.occurrenceDate}.pdf`;
-      await downloadOrOpenPdf(new Blob([res.data], { type: 'application/pdf' }), filename);
+      await downloadOrOpenPdf(new Blob([rawBlob], { type: 'application/pdf' }), filename);
       addToast('Event inspection report downloaded successfully', 'success');
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Failed to download inspection PDF', 'error');

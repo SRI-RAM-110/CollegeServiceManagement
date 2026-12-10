@@ -22,12 +22,12 @@ import {
   ChevronRight,
   ExternalLink,
 } from 'lucide-react';
-import { electricalIssueApi } from '../../services/api';
+import { electricalIssueApi, seminarApi } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import StatCard from '../../components/common/StatCard';
 import Modal from '../../components/common/Modal';
-import { formatDateDisplay } from '../../utils/dateUtils';
+import { formatDateDisplay, getSlotTimes } from '../../utils/dateUtils';
 import '../../styles/electrician-dashboard.css';
 
 export default function ElectricianDashboard() {
@@ -35,7 +35,9 @@ export default function ElectricianDashboard() {
   const { addToast } = useNotifications();
 
   // Primary Data State
+  const [activeTab, setActiveTab] = useState('ISSUES'); // 'ISSUES' | 'SEMINAR_EVENTS'
   const [tickets, setTickets] = useState([]);
+  const [seminarBookings, setSeminarBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState(null);
@@ -70,7 +72,10 @@ export default function ElectricianDashboard() {
       else setRefreshing(true);
       setFetchError(null);
 
-      const res = await electricalIssueApi.getAssignedRequests();
+      const [res, schedRes] = await Promise.all([
+        electricalIssueApi.getAssignedRequests(),
+        seminarApi.getElectricianSchedule().catch(() => ({ data: [] })),
+      ]);
       if (res?.success && Array.isArray(res.data)) {
         setTickets(res.data);
       } else if (res?.data?.success && Array.isArray(res.data.data)) {
@@ -81,6 +86,13 @@ export default function ElectricianDashboard() {
         setTickets(res);
       } else {
         setTickets([]);
+      }
+      if (Array.isArray(schedRes?.data)) {
+        setSeminarBookings(schedRes.data);
+      } else if (Array.isArray(schedRes)) {
+        setSeminarBookings(schedRes);
+      } else {
+        setSeminarBookings([]);
       }
     } catch (err) {
       const errMsg = err.response?.data?.message || err.message || 'Failed to load assigned electrical issues.';
@@ -96,11 +108,84 @@ export default function ElectricianDashboard() {
     fetchAssignedTickets();
   }, [fetchAssignedTickets]);
 
+  // Expand approved seminar bookings into discrete event occurrences
+  const seminarEvents = useMemo(() => {
+    const formatTime = (timeStr, slot, isEnd = false) => {
+      if (timeStr && timeStr.trim()) {
+        const clean = timeStr.trim();
+        if (/AM|PM/i.test(clean)) return clean;
+        const m = clean.match(/^(\d{1,2}):(\d{2})$/);
+        if (m) {
+          let h = parseInt(m[1], 10);
+          const ampm = h >= 12 ? 'PM' : 'AM';
+          h = h % 12 || 12;
+          return `${String(h).padStart(2, '0')}:${m[2]} ${ampm}`;
+        }
+        return clean;
+      }
+      const st = getSlotTimes(slot);
+      if (st) return isEnd ? formatTime(st.end) : formatTime(st.start);
+      return '—';
+    };
+
+    const list = [];
+    seminarBookings.forEach((b) => {
+      const hallName = b.hallName || b.hallId || 'Seminar Hall';
+      const hallLocation = b.hallLocation || '';
+      const base = {
+        bookingId: b.bookingId || b.id,
+        eventTitle: b.eventTitle || 'Seminar Event',
+        department: b.department || 'General',
+        requestedBy: b.requestedBy || b.requesterUserId || '—',
+        hallName,
+        hallLocation,
+      };
+      if (b.isRecurring && Array.isArray(b.occurrences) && b.occurrences.length > 0) {
+        b.occurrences.forEach((occ, idx) => {
+          if (!occ?.date) return;
+          list.push({
+            ...base,
+            id: `${base.bookingId}_occ_${occ.date}_${idx}`,
+            eventDate: occ.date,
+            slot: occ.slot || b.slot,
+            startTime: formatTime(occ.startTime || b.startTime, occ.slot || b.slot, false),
+            endTime: formatTime(occ.endTime || b.endTime, occ.slot || b.slot, true),
+          });
+        });
+        return;
+      }
+      if (b.isRecurring && Array.isArray(b.dates) && b.dates.length > 0) {
+        b.dates.forEach((d, idx) => {
+          if (!d) return;
+          list.push({
+            ...base,
+            id: `${base.bookingId}_rec_${d}_${idx}`,
+            eventDate: d,
+            slot: b.slot,
+            startTime: formatTime(b.startTime, b.slot, false),
+            endTime: formatTime(b.endTime, b.slot, true),
+          });
+        });
+        return;
+      }
+      list.push({
+        ...base,
+        id: `${base.bookingId}_${b.date || b.startDate || ''}`,
+        eventDate: b.date || b.startDate || '',
+        slot: b.slot,
+        startTime: formatTime(b.startTime, b.slot, false),
+        endTime: formatTime(b.endTime, b.slot, true),
+      });
+    });
+
+    return list.sort((a, b) => (b.eventDate || '').localeCompare(a.eventDate || ''));
+  }, [seminarBookings]);
+
   // Summary Metrics Computation
   const stats = useMemo(() => {
     const total = tickets.length;
     const pendingAcceptance = tickets.filter(
-      (t) => t.status === 'ASSIGNED' || t.status === 'REOPENED'
+      (t) => t.status === 'ASSIGNED' || t.status === 'REOPENED' || t.status === 'UNASSIGNED'
     ).length;
     const inProgress = tickets.filter(
       (t) => t.status === 'IN_PROGRESS' || t.status === 'ACCEPTED'
@@ -115,7 +200,11 @@ export default function ElectricianDashboard() {
     return tickets.filter((ticket) => {
       // Status filter
       if (statusFilter !== 'ALL') {
-        if (ticket.status !== statusFilter) return false;
+        if (statusFilter === 'ASSIGNED') {
+          if (ticket.status !== 'ASSIGNED' && ticket.status !== 'UNASSIGNED') return false;
+        } else if (ticket.status !== statusFilter) {
+          return false;
+        }
       }
 
       // Search query
@@ -376,6 +465,80 @@ export default function ElectricianDashboard() {
         </div>
       </div>
 
+      {/* Dashboard Section Tabs */}
+      <div className="elec-filter-tabs" style={{ marginBottom: '1rem' }}>
+        <button
+          onClick={() => setActiveTab('ISSUES')}
+          className={`elec-filter-btn ${activeTab === 'ISSUES' ? 'active' : ''}`}
+        >
+          Electrical Issues ({tickets.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('SEMINAR_EVENTS')}
+          className={`elec-filter-btn ${activeTab === 'SEMINAR_EVENTS' ? 'active' : ''}`}
+        >
+          Approved Seminar Events ({seminarEvents.length})
+        </button>
+      </div>
+
+      {activeTab === 'SEMINAR_EVENTS' ? (
+        <div className="elec-controls-card" style={{ display: 'block', padding: '1.25rem' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <Calendar size={18} className="text-amber-400" />
+                <span>Approved Seminar Events Schedule</span>
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Every approved seminar hall booking across campus for electrical & AV readiness.
+              </p>
+            </div>
+          </div>
+
+          {seminarEvents.length === 0 ? (
+            <div className="elec-state-card">
+              <h3 className="elec-state-title">No Approved Seminar Events</h3>
+              <p className="elec-state-desc">Approved seminar bookings will appear here automatically.</p>
+            </div>
+          ) : (
+            <div className="custom-table-container">
+              <table className="custom-table w-full text-left text-xs">
+                <thead>
+                  <tr>
+                    <th>Booking ID</th>
+                    <th>Event Title</th>
+                    <th>Department & Requester</th>
+                    <th>Hall & Location</th>
+                    <th>Date</th>
+                    <th>Timings</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {seminarEvents.map((ev) => (
+                    <tr key={ev.id}>
+                      <td className="font-mono text-blue-300 whitespace-nowrap">{ev.bookingId}</td>
+                      <td className="font-semibold text-white">{ev.eventTitle}</td>
+                      <td>
+                        <div className="text-slate-200 font-medium">{ev.department}</div>
+                        <div className="text-[11px] text-slate-400">{ev.requestedBy}</div>
+                      </td>
+                      <td>
+                        <div className="text-slate-200 font-medium">{ev.hallName}</div>
+                        {ev.hallLocation && <div className="text-[11px] text-slate-400">{ev.hallLocation}</div>}
+                      </td>
+                      <td className="whitespace-nowrap text-slate-200">{formatDateDisplay(ev.eventDate)}</td>
+                      <td className="whitespace-nowrap text-amber-300 font-medium">
+                        {ev.startTime} – {ev.endTime}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
       {/* Summary Stat Cards */}
       <div className="elec-stats-grid">
         <StatCard
@@ -475,7 +638,7 @@ export default function ElectricianDashboard() {
       ) : (
         <div className="elec-tickets-grid">
           {filteredTickets.map((ticket) => {
-            const isAssignedOrReopened = ticket.status === 'ASSIGNED' || ticket.status === 'REOPENED';
+            const isAssignedOrReopened = ticket.status === 'ASSIGNED' || ticket.status === 'REOPENED' || ticket.status === 'UNASSIGNED';
             const isAccepted = ticket.status === 'ACCEPTED';
             const isInProgress = ticket.status === 'IN_PROGRESS';
             const isCompleted = ticket.status === 'COMPLETED';
@@ -636,6 +799,8 @@ export default function ElectricianDashboard() {
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       {/* ========================================================================= */}

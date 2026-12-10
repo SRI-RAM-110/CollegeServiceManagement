@@ -21,6 +21,7 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -433,11 +434,13 @@ public class EmailService {
             return true;
         }
 
-        // 3. Operational reference ID prefix check (ACC-, SEM-, ELC-, TRN-, STN-, MLS-)
+        // 3. Operational reference ID prefix check (ACC-, SEM-, ELE/ELC-, TRN-, STA/STN-, MEAL/MLS-)
         String refId = notification.getReferenceId() != null ? notification.getReferenceId().trim().toUpperCase() : "";
         if (refId.startsWith("ACC-") || refId.startsWith("SEM-") || refId.startsWith("ELC-") ||
             refId.startsWith("TRN-") || refId.startsWith("STN-") || refId.startsWith("MLS-") ||
-            refId.contains("-SEM-") || refId.contains("-ELEC-") || refId.contains("-ACCOM-")) {
+            refId.startsWith("ELE") || refId.startsWith("STA") || refId.startsWith("MEAL") ||
+            refId.contains("-SEM-") || refId.contains("-ELEC-") || refId.contains("-ACCOM-") ||
+            refId.contains("-ELE-") || refId.contains("-STA-") || refId.contains("-MEAL-")) {
             return true;
         }
 
@@ -508,6 +511,12 @@ public class EmailService {
             }
         }
 
+        if (isRoleAll) {
+            targetUsers = targetUsers.stream()
+                    .filter(u -> !isSyntheticTestAccount(u))
+                    .toList();
+        }
+
         for (User u : targetUsers) {
             if (u.getEmail() != null && !u.getEmail().isBlank() && u.getEmail().contains("@")) {
                 recipientEmails.add(u.getEmail().trim().toLowerCase());
@@ -515,6 +524,24 @@ public class EmailService {
         }
 
         return new ArrayList<>(recipientEmails);
+    }
+
+    public boolean isSyntheticTestAccount(User u) {
+        if (u == null) {
+            return true;
+        }
+        String uid = u.getUserId() != null ? u.getUserId().trim().toLowerCase(Locale.ROOT) : "";
+        if ("dept_user_blocked".equals(uid) || "sriramsriram123654".equals(uid)) {
+            return true;
+        }
+        String email = EmailRecipientValidator.normalizeEmail(u.getEmail());
+        if (email == null) {
+            return true;
+        }
+        return email.endsWith("@nrtec.edu")
+                || email.endsWith("@nec.edu.in")
+                || email.endsWith("@test.nec.edu")
+                || email.endsWith("@nrtec.local");
     }
 
     public List<String> resolveCcRecipients(String eventCategory) {
@@ -1363,10 +1390,13 @@ public class EmailService {
                 break;
         }
 
-        String serviceName = notification.getService() != null ? notification.getService() : "Department Service";
-        String reqId = referenceId != null ? referenceId : "N/A";
-        String dateStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a"));
-        String portalUrl = resolvePortalUrl(notification, reqId, recipientEmail);
+        String serviceName = HtmlUtils.htmlEscape(notification.getService() != null ? notification.getService() : "Department Service");
+        String reqId = HtmlUtils.htmlEscape(referenceId != null ? referenceId : "N/A");
+        String dateStr = HtmlUtils.htmlEscape(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a")));
+        String portalUrl = HtmlUtils.htmlEscape(resolvePortalUrl(notification, referenceId != null ? referenceId : "N/A", recipientEmail));
+        String safeTitle = HtmlUtils.htmlEscape(notification.getTitle() != null ? notification.getTitle() : "Service Notification");
+        String safeMessage = HtmlUtils.htmlEscape(notification.getMessage() != null ? notification.getMessage() : "");
+        String safeBadgeText = HtmlUtils.htmlEscape(badgeText);
 
         return "<!DOCTYPE html>" +
                 "<html><head><meta charset='UTF-8'>" +
@@ -1408,19 +1438,19 @@ public class EmailService {
                 "</div>" +
                 "<div class='body-content'>" +
                 "<div style='margin-bottom: 16px;'>" +
-                "<span class='badge'>" + badgeText + "</span>" +
+                "<span class='badge'>" + safeBadgeText + "</span>" +
                 "<span class='req-id' style='float: right;'>#" + reqId + "</span>" +
                 "<div style='clear: both;'></div>" +
                 "</div>" +
                 "<h2 class='card-title'>"
-                + (notification.getTitle() != null ? notification.getTitle() : "Service Notification") + "</h2>" +
-                "<div class='message-box'>" + (notification.getMessage() != null ? notification.getMessage() : "")
+                + safeTitle + "</h2>" +
+                "<div class='message-box'>" + safeMessage
                 + "</div>" +
                 "<table class='details-table'>" +
                 "<tr><td class='label'>Service</td><td class='value'>" + serviceName + "</td></tr>" +
                 "<tr><td class='label'>Request ID</td><td class='value'>" + reqId + "</td></tr>" +
                 "<tr><td class='label'>Status</td><td class='value'><strong style='color: " + badgeColor + ";'>"
-                + badgeText + "</strong></td></tr>" +
+                + safeBadgeText + "</strong></td></tr>" +
                 "<tr><td class='label'>Timestamp</td><td class='value'>" + dateStr + "</td></tr>" +
                 "</table>" +
                 "<div style='text-align: center; margin-top: 24px;'>" +
@@ -1507,7 +1537,9 @@ public class EmailService {
     }
 
     private String buildPasswordResetHtml(String userName, String resetLink) {
-        String greeting = (userName != null && !userName.isBlank()) ? "Hello " + userName + "," : "Hello,";
+        String safeUserName = (userName != null && !userName.isBlank()) ? HtmlUtils.htmlEscape(userName) : null;
+        String greeting = safeUserName != null ? "Hello " + safeUserName + "," : "Hello,";
+        String safeResetLink = HtmlUtils.htmlEscape(resetLink != null ? resetLink : "");
         return "<!DOCTYPE html>" +
                 "<html><head><meta charset='UTF-8'>" +
                 "<style>" +
@@ -1541,7 +1573,7 @@ public class EmailService {
                 "<p style='font-size: 14px; line-height: 1.5; color: #334155;'>We received a request to reset your password for your institutional account on the NEC Services Management Portal.</p>"
                 +
                 "<div style='text-align: center; margin: 24px 0;'>" +
-                "<a href='" + resetLink + "' class='action-btn' target='_blank'>Reset Password</a>" +
+                "<a href='" + safeResetLink + "' class='action-btn' target='_blank'>Reset Password</a>" +
                 "</div>" +
                 "<div class='message-box'>" +
                 "<strong>Security Notice:</strong> This password reset link is valid for <strong>15 minutes</strong> and can only be used once. If you did not request this reset, you can safely ignore this email; your existing password will remain secure and unchanged."
@@ -1549,7 +1581,7 @@ public class EmailService {
                 "</div>" +
                 "<p class='expiry-note'>If the button above does not work, copy and paste the following link into your browser:<br>"
                 +
-                "<span style='word-break: break-all; color: #2563eb;'>" + resetLink + "</span></p>" +
+                "<span style='word-break: break-all; color: #2563eb;'>" + safeResetLink + "</span></p>" +
                 "</div>" +
                 "<div class='footer'>" +
                 "<p>This is an automated system email. Please do not reply directly.</p>" +
@@ -1784,9 +1816,10 @@ public class EmailService {
             return true;
         } catch (Exception e) {
             releaseEventKey(idempotencyKey);
-            log.error("Failed to send inspection report email via SMTP to {}: {}", primaryRecipient, e.getMessage());
+            String sanitizedError = sanitizeErrorMessage(e.getMessage(), mailPassword, appsScriptSecret);
+            log.error("Failed to send inspection report email via SMTP to {}: {}", sanitizeForLog(primaryRecipient), sanitizeForLog(e.getMessage()));
             logEntry.setStatus(EmailLog.STATUS_FAILED);
-            logEntry.setErrorMessage(e.getMessage());
+            logEntry.setErrorMessage(sanitizedError);
             emailLogRepository.save(logEntry);
             return false;
         }
