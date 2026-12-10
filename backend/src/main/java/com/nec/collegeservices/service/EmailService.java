@@ -299,7 +299,16 @@ public class EmailService {
         String title = notification.getTitle() != null ? notification.getTitle().toUpperCase() : "";
         String msg = notification.getMessage() != null ? notification.getMessage().toUpperCase() : "";
 
-        if (title.contains("NEW") && (title.contains("REQUEST") || title.contains("BOOKING"))) {
+        if (title.contains("PRE-EVENT")) {
+            return "INSPECTION_PRE_EVENT_READY";
+        }
+        if (title.contains("POST-EVENT")) {
+            return "INSPECTION_POST_EVENT_READY";
+        }
+        if ((title.contains("NEW") && (title.contains("REQUEST") || title.contains("BOOKING")))
+                || title.contains("SUBMITTED")
+                || title.contains("REPORTED")
+                || title.contains("UNASSIGNED")) {
             return "REQUEST_SUBMITTED";
         }
         if (title.contains("RESCHEDULE") || title.contains("RESCHEDULED") || msg.contains("RESCHEDULE")) {
@@ -323,9 +332,38 @@ public class EmailService {
         if (title.contains("CANCELLED") || title.contains("CANCELLATION")) {
             return "REQUEST_CANCELLED";
         }
-        if (title.contains("READY") || title.contains("COLLECTED") || title.contains("UNDER REVIEW")
-                || title.contains("FORWARDED")) {
+        if (title.contains("REOPENED")) {
+            return "REQUEST_REOPENED";
+        }
+        if (title.contains("ASSIGNED") || title.contains("REASSIGNED")) {
+            return "REQUEST_ASSIGNED";
+        }
+        if (title.contains("ACCEPTED")) {
+            return "REQUEST_ACCEPTED";
+        }
+        if (title.contains("IN PROGRESS") || title.contains("WORK STARTED")) {
+            return "REQUEST_IN_PROGRESS";
+        }
+        if (title.contains("COMPLETED") || title.contains("RESOLVED")) {
+            return "REQUEST_COMPLETED";
+        }
+        if (title.contains("READY")) {
+            return "REQUEST_READY";
+        }
+        if (title.contains("COLLECTED")) {
+            return "REQUEST_COLLECTED";
+        }
+        if (title.contains("UNDER REVIEW") || title.contains("FORWARDED")) {
             return "REQUEST_STATUS_UPDATED";
+        }
+        if (!title.isBlank()) {
+            String slug = title.replaceAll("[^A-Z0-9]+", "_").replaceAll("^_+|_+$", "");
+            if (slug.length() > 48) {
+                slug = slug.substring(0, 48);
+            }
+            if (!slug.isBlank()) {
+                return "GENERAL_" + slug;
+            }
         }
         return "GENERAL_NOTIFICATION";
     }
